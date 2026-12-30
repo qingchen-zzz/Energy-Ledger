@@ -21,7 +21,7 @@ struct PrivacySettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("本地优先架构")
                         .font(.subheadline.weight(.medium))
-                    Text("OCR 与分类完全在本机进行，默认不联网、不上传截图；成功入账后不保留原始截图；待处理截图以 AES-256-GCM 加密保存。")
+                    Text("OCR 与分类完全在本机进行，默认不联网、不上传截图；成功入账后不保留原始截图；待处理截图以 AES-256-GCM 加密保存。仅当你在设置中手动开启「NAS 同步」后，新增账单的结构化摘要才会通过 HTTPS 发送到你自己的接收端，令牌存于本机钥匙串。")
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
                 }

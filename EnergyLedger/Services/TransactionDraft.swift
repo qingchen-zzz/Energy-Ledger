@@ -166,6 +166,11 @@ enum TransactionIngestionService {
                 TransactionService.checkBudgetAlerts(context: context, now: now)
             }
             NotificationCenter.postLedgerDidChange()
+            let posted = outcomes.compactMap { outcome -> Transaction? in
+                if case .posted(let tx) = outcome { return tx }
+                return nil
+            }
+            NASSyncService.enqueueNewTransactions(posted, context: context)
         }
         return outcomes
     }

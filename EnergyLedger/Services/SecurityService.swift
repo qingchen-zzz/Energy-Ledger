@@ -8,6 +8,7 @@ enum SecurityService {
     private static let keychainService = "com.energyledger.local"
     private static let encryptionKeyAccount = "pending_screenshot_key"
     private static let appLockAccount = "app_lock_enabled"
+    private static let nasSyncTokenAccount = "nas_sync_bearer_token"
 
     private static func baseQuery(account: String) -> [String: Any] {
         [
@@ -81,6 +82,24 @@ enum SecurityService {
 
     static func setAppLockEnabled(_ enabled: Bool) {
         setString(enabled ? "1" : "0", for: appLockAccount)
+    }
+
+    /// NAS 同步的访问令牌仅存于本机钥匙串，不落入 UserDefaults 或备份文件。
+    static var nasSyncToken: String? {
+        string(for: nasSyncTokenAccount)
+    }
+
+    static func setNASSyncToken(_ token: String) {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            clearNASSyncToken()
+        } else {
+            setString(trimmed, for: nasSyncTokenAccount)
+        }
+    }
+
+    static func clearNASSyncToken() {
+        SecItemDelete(baseQuery(account: nasSyncTokenAccount) as CFDictionary)
     }
 
     static func unlockWithBiometrics() async -> Bool {

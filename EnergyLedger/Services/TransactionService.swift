@@ -188,6 +188,7 @@ enum TransactionService {
             }
             checkBudgetAlerts(context: context)
             NotificationCenter.postLedgerDidChange()
+            NASSyncService.enqueueNewTransactions([tx], context: context)
             return .posted(tx)
         }
         NotificationCenter.postLedgerDidChange()
@@ -264,6 +265,7 @@ enum TransactionService {
         learnIfNeeded(merchant: merchant, categoryID: input.categoryID, apply: input.applyRuleToFuture, context: context)
         checkBudgetAlerts(context: context)
         NotificationCenter.postLedgerDidChange()
+        NASSyncService.enqueueNewTransactions([tx], context: context)
         return tx
     }
 
@@ -344,6 +346,7 @@ enum TransactionService {
         context.insert(tx)
         context.delete(pending)
         try context.save()
+        NASSyncService.enqueueNewTransactions([tx], context: context)
         return tx
     }
 

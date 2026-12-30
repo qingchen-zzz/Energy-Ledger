@@ -75,6 +75,11 @@ struct SettingsView: View {
                     } label: {
                         Label("导入 Excel / CSV 与导入记录", systemImage: "arrow.left.arrow.right")
                     }
+                    NavigationLink {
+                        NASSyncSettingsView()
+                    } label: {
+                        Label("NAS 同步（可选，默认关闭）", systemImage: "server.rack")
+                    }
                 }
 
                 Section("隐私与安全") {

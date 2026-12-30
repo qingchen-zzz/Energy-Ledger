@@ -43,6 +43,7 @@
 		C8A1CD04A4B4B5486FD0DA2D /* MerchantExtractionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A29AE6E2896E4922654CDC71; };
 		C215B9B8F2E520C1C13E983C /* MerchantRecognitionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D516ACA375DE94B537AD2248; };
 		B922452EAB387FAC3F51A5F2 /* MoneyFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 391EE6CFF125E6736CA45E86; };
+		D8628A34D7926E7C01EBFAA8 /* NASSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C211D32A36D864CBD0F51C20; };
 		E412729BF539B14F6B6EF77D /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A96AFED33EA340AF9F0F2F58; };
 		1058F062DD434B2D8BC192FB /* OCRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8CF2EDF6570E29F0491C070; };
 		D500E5CB9F257D9656708A81 /* ScreenshotProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 312BBC564C02F52CEE084467; };
@@ -77,6 +78,7 @@
 		5AB55A33B6CE709B049369C2 /* BackupRestoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5B10276D431B75A03323F2; };
 		ADDBC83152FA5DBE30D445D0 /* CategorySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F5DEE2D06EEFB61517589F5; };
 		8469EFF275D5070449C8B4DB /* DataTransferView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A220A4B5F17164B43DED1560; };
+		2D0FA7608220F0D18CA7616F /* NASSyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8BADF4C7F1694341740B77F; };
 		1C6CD573C784F0B822599AEB /* NotificationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F01C35E21FE248DF151A9F3; };
 		62F581B63FBD28A227747D25 /* PendingQueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2873EAF4BAF8865683C0744C; };
 		612A2A10853791717AD5345C /* PrivacySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C463D997DAE18EB9BEF6C430; };
@@ -101,6 +103,7 @@
 		1389FE04D30E44D66B48E856 /* FinanceCalculationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFBD68038B1625926A3CDE36; };
 		88921ADF5DD9AAE8B7D74254 /* IntelligentBookkeepingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC05E8F2C041661DED7F893; };
 		5FA17540278FAE0D7F6E2D23 /* ManualTransactionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CE3C8D3399FE6F2D0BC301A; };
+		AFFE663C74088A33B469DDFA /* NASSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8669AB76A929A6AA8AF4A277; };
 		25451CD78A35B1F6D8A29179 /* OCRIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E4EC43428F0443DE84DA446; };
 		311D5C04A023507E49855DC2 /* ParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A3EE2D83405B5398007E32; };
 		CEFF6BDAD2ECD4B9573AF7BE /* RefundTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD4649A9BE76B83DD15B5C77; };
@@ -174,6 +177,7 @@
 		A29AE6E2896E4922654CDC71 /* MerchantExtractionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MerchantExtractionService.swift"; sourceTree = "<group>"; };
 		D516ACA375DE94B537AD2248 /* MerchantRecognitionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MerchantRecognitionService.swift"; sourceTree = "<group>"; };
 		391EE6CFF125E6736CA45E86 /* MoneyFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MoneyFormatter.swift"; sourceTree = "<group>"; };
+		C211D32A36D864CBD0F51C20 /* NASSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NASSyncService.swift"; sourceTree = "<group>"; };
 		A96AFED33EA340AF9F0F2F58 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NotificationService.swift"; sourceTree = "<group>"; };
 		B8CF2EDF6570E29F0491C070 /* OCRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OCRService.swift"; sourceTree = "<group>"; };
 		312BBC564C02F52CEE084467 /* ScreenshotProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotProcessor.swift"; sourceTree = "<group>"; };
@@ -208,6 +212,7 @@
 		2E5B10276D431B75A03323F2 /* BackupRestoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackupRestoreView.swift"; sourceTree = "<group>"; };
 		1F5DEE2D06EEFB61517589F5 /* CategorySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CategorySettingsView.swift"; sourceTree = "<group>"; };
 		A220A4B5F17164B43DED1560 /* DataTransferView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataTransferView.swift"; sourceTree = "<group>"; };
+		A8BADF4C7F1694341740B77F /* NASSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NASSyncSettingsView.swift"; sourceTree = "<group>"; };
 		8F01C35E21FE248DF151A9F3 /* NotificationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NotificationSettingsView.swift"; sourceTree = "<group>"; };
 		2873EAF4BAF8865683C0744C /* PendingQueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PendingQueueView.swift"; sourceTree = "<group>"; };
 		C463D997DAE18EB9BEF6C430 /* PrivacySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PrivacySettingsView.swift"; sourceTree = "<group>"; };
@@ -232,6 +237,7 @@
 		BFBD68038B1625926A3CDE36 /* FinanceCalculationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FinanceCalculationTests.swift"; sourceTree = "<group>"; };
 		4BC05E8F2C041661DED7F893 /* IntelligentBookkeepingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "IntelligentBookkeepingTests.swift"; sourceTree = "<group>"; };
 		3CE3C8D3399FE6F2D0BC301A /* ManualTransactionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ManualTransactionTests.swift"; sourceTree = "<group>"; };
+		8669AB76A929A6AA8AF4A277 /* NASSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NASSyncTests.swift"; sourceTree = "<group>"; };
 		3E4EC43428F0443DE84DA446 /* OCRIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OCRIntegrationTests.swift"; sourceTree = "<group>"; };
 		39A3EE2D83405B5398007E32 /* ParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ParserTests.swift"; sourceTree = "<group>"; };
 		BD4649A9BE76B83DD15B5C77 /* RefundTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RefundTests.swift"; sourceTree = "<group>"; };
@@ -379,6 +385,7 @@
 				A29AE6E2896E4922654CDC71 /* MerchantExtractionService.swift */,
 				D516ACA375DE94B537AD2248 /* MerchantRecognitionService.swift */,
 				391EE6CFF125E6736CA45E86 /* MoneyFormatter.swift */,
+				C211D32A36D864CBD0F51C20 /* NASSyncService.swift */,
 				A96AFED33EA340AF9F0F2F58 /* NotificationService.swift */,
 				B8CF2EDF6570E29F0491C070 /* OCRService.swift */,
 				312BBC564C02F52CEE084467 /* ScreenshotProcessor.swift */,
@@ -490,6 +497,7 @@
 				2E5B10276D431B75A03323F2 /* BackupRestoreView.swift */,
 				1F5DEE2D06EEFB61517589F5 /* CategorySettingsView.swift */,
 				A220A4B5F17164B43DED1560 /* DataTransferView.swift */,
+				A8BADF4C7F1694341740B77F /* NASSyncSettingsView.swift */,
 				8F01C35E21FE248DF151A9F3 /* NotificationSettingsView.swift */,
 				2873EAF4BAF8865683C0744C /* PendingQueueView.swift */,
 				C463D997DAE18EB9BEF6C430 /* PrivacySettingsView.swift */,
@@ -555,6 +563,7 @@
 				BFBD68038B1625926A3CDE36 /* FinanceCalculationTests.swift */,
 				4BC05E8F2C041661DED7F893 /* IntelligentBookkeepingTests.swift */,
 				3CE3C8D3399FE6F2D0BC301A /* ManualTransactionTests.swift */,
+				8669AB76A929A6AA8AF4A277 /* NASSyncTests.swift */,
 				3E4EC43428F0443DE84DA446 /* OCRIntegrationTests.swift */,
 				39A3EE2D83405B5398007E32 /* ParserTests.swift */,
 				BD4649A9BE76B83DD15B5C77 /* RefundTests.swift */,
@@ -708,6 +717,7 @@
 				C8A1CD04A4B4B5486FD0DA2D /* MerchantExtractionService.swift in Sources */,
 				C215B9B8F2E520C1C13E983C /* MerchantRecognitionService.swift in Sources */,
 				B922452EAB387FAC3F51A5F2 /* MoneyFormatter.swift in Sources */,
+				D8628A34D7926E7C01EBFAA8 /* NASSyncService.swift in Sources */,
 				E412729BF539B14F6B6EF77D /* NotificationService.swift in Sources */,
 				1058F062DD434B2D8BC192FB /* OCRService.swift in Sources */,
 				D500E5CB9F257D9656708A81 /* ScreenshotProcessor.swift in Sources */,
@@ -742,6 +752,7 @@
 				5AB55A33B6CE709B049369C2 /* BackupRestoreView.swift in Sources */,
 				ADDBC83152FA5DBE30D445D0 /* CategorySettingsView.swift in Sources */,
 				8469EFF275D5070449C8B4DB /* DataTransferView.swift in Sources */,
+				2D0FA7608220F0D18CA7616F /* NASSyncSettingsView.swift in Sources */,
 				1C6CD573C784F0B822599AEB /* NotificationSettingsView.swift in Sources */,
 				62F581B63FBD28A227747D25 /* PendingQueueView.swift in Sources */,
 				612A2A10853791717AD5345C /* PrivacySettingsView.swift in Sources */,
@@ -773,6 +784,7 @@
 				1389FE04D30E44D66B48E856 /* FinanceCalculationTests.swift in Sources */,
 				88921ADF5DD9AAE8B7D74254 /* IntelligentBookkeepingTests.swift in Sources */,
 				5FA17540278FAE0D7F6E2D23 /* ManualTransactionTests.swift in Sources */,
+				AFFE663C74088A33B469DDFA /* NASSyncTests.swift in Sources */,
 				25451CD78A35B1F6D8A29179 /* OCRIntegrationTests.swift in Sources */,
 				311D5C04A023507E49855DC2 /* ParserTests.swift in Sources */,
 				CEFF6BDAD2ECD4B9573AF7BE /* RefundTests.swift in Sources */,
