@@ -35,6 +35,7 @@ enum AppConfiguration {
         /// NAS 同步：默认关闭，仅用户手动开启后才产生网络请求
         static let nasSyncEnabled = "nas_sync_enabled"
         static let nasSyncEndpoint = "nas_sync_endpoint"
+        static let nasSyncUsername = "nas_sync_username"
     }
 
     /// 通知标识符

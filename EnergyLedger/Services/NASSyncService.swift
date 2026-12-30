@@ -1,37 +1,46 @@
 import Foundation
 import SwiftData
+import BackgroundTasks
 
-/// NAS 同步配置。默认关闭；只有用户手动开启并填写 HTTPS 地址与令牌后才允许发起网络请求。
+/// NAS（飞牛 fnOS WebDAV）同步配置。默认关闭；只有用户手动开启并填写地址、账号、密码后才发起网络请求。
 struct NASSyncConfiguration: Equatable {
     var isEnabled: Bool
     var endpoint: String
-    var token: String
+    var username: String
+    var password: String
 
     static func load(defaults: UserDefaults = .standard) -> NASSyncConfiguration {
         NASSyncConfiguration(
             isEnabled: defaults.bool(forKey: AppConfiguration.DefaultsKey.nasSyncEnabled),
             endpoint: defaults.string(forKey: AppConfiguration.DefaultsKey.nasSyncEndpoint) ?? "",
-            token: SecurityService.nasSyncToken ?? ""
+            username: defaults.string(forKey: AppConfiguration.DefaultsKey.nasSyncUsername) ?? "",
+            password: SecurityService.nasSyncPassword ?? ""
         )
     }
 
     func save(defaults: UserDefaults = .standard) {
-        defaults.set(isEnabled, forKey: AppConfiguration.DefaultsKey.nasSyncEnabled)
         let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaults.set(isEnabled, forKey: AppConfiguration.DefaultsKey.nasSyncEnabled)
         defaults.set(trimmed, forKey: AppConfiguration.DefaultsKey.nasSyncEndpoint)
-        SecurityService.setNASSyncToken(token)
+        defaults.set(user, forKey: AppConfiguration.DefaultsKey.nasSyncUsername)
+        SecurityService.setNASSyncPassword(password)
     }
 
-    /// 只允许 HTTPS：不添加 ATS 例外，配合 Tailscale 等组网在 NAS 侧终结 TLS。
-    var validatedEndpoint: URL? {
-        guard let url = URL(string: endpoint.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let scheme = url.scheme?.lowercased(), scheme == "https",
-              let host = url.host, !host.isEmpty else { return nil }
-        return url
+    var normalizedDirectoryURL: URL? {
+        NASSyncService.normalizedDirectoryURL(endpoint)
     }
 
     var canSync: Bool {
-        isEnabled && validatedEndpoint != nil && !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        isEnabled
+            && normalizedDirectoryURL != nil
+            && !username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !password.isEmpty
+    }
+
+    var authorizationHeader: String {
+        let raw = "\(username.trimmingCharacters(in: .whitespacesAndNewlines)):\(password)"
+        return "Basic \(Data(raw.utf8).base64EncodedString())"
     }
 }
 
@@ -92,26 +101,88 @@ struct NASSyncPayload: Codable, Equatable {
         self.transactionIdentifier = transaction.transactionIdentifier
         self.screenshotHash = transaction.screenshotHash
     }
+
+    /// 交易发生日期（本机日历 yyyy-MM-dd），用于 NAS 按日期归档。
+    var localDateKey: String {
+        NASSyncService.localDateFormatter.string(from: parsedTransactionDate ?? Date())
+    }
+
+    /// 一天中的具体交易时间（本机日历 HH:mm:ss），截图中有时间时来自 OCR，否则为截图时刻。
+    var localTimeText: String {
+        NASSyncService.localTimeFormatter.string(from: parsedTransactionDate ?? Date())
+    }
+
+    private var parsedTransactionDate: Date? {
+        ISO8601DateFormatter().date(from: transactionDate)
+    }
 }
 
-/// 入账成功后的增量推送：本地先落库，再异步入队与发送；失败持久化排队重试，绝不阻塞或影响本地账单。
+/// NAS 上每个日期账本文件的内容：YYYY-MM-DD.json
+struct NASDailyLedgerFile: Codable, Equatable {
+    let date: String
+    let generatedAt: String
+    let transactions: [NASSyncPayload]
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case generatedAt = "generated_at"
+        case transactions
+    }
+}
+
+private enum NASSyncError: Error {
+    case http(Int)
+}
+
+/// 每日批量增量同步：本地先落库并入队，不逐条即时发送；
+/// 每天由后台任务或打开 App 时把待发多笔按日期合并，GET 已有文件后合并 PUT，保证幂等。
 enum NASSyncService {
+    static let backgroundTaskID = "com.energyledger.nas.daily-sync"
+
     private static let lock = NSLock()
     private static let maxQueueSize = 500
+    private static let csvFileName = "energy-ledger.csv"
+    private static let csvHeader = "tx_id,date,time,amount,type,merchant,category_name,platform,payment_method,source"
+
+    static let localDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static let localTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
     private static var queueFileOverride: URL?
     private static var pending: [NASSyncPayload]?
     private static var isFlushing = false
+    private static var ensuredDirectory: String?
 
-    /// 仅供单元测试注入 mock 会话与队列文件、关闭自动发送。
+    /// 仅供单元测试注入 mock 会话与队列文件。
     static var urlSession: URLSession = .shared
-    static var retryDelay: TimeInterval = 10
-    static var autoFlushEnabled = true
+    static var retryDelay: TimeInterval = 60
 
     static func setQueueFileForTesting(_ url: URL?) {
         lock.lock()
         defer { lock.unlock() }
         queueFileOverride = url
         pending = nil
+        ensuredDirectory = nil
+    }
+
+    static func resetTestingState() {
+        lock.lock()
+        defer { lock.unlock() }
+        queueFileOverride = nil
+        pending = nil
+        ensuredDirectory = nil
     }
 
     private static var queueFile: URL? {
@@ -126,7 +197,7 @@ enum NASSyncService {
         return folder.appendingPathComponent("nas_sync_queue.json")
     }
 
-    /// 统一入口：在各条「新增正式账单」写入 SwiftData 成功后调用。
+    /// 四条文账单写入入口的统一钩子：仅入队持久化，当天不逐条联网。
     static func enqueueNewTransactions(_ transactions: [Transaction], context: ModelContext) {
         let config = NASSyncConfiguration.load()
         guard config.canSync else { return }
@@ -135,7 +206,6 @@ enum NASSyncService {
         let payloads = transactions.compactMap { NASSyncPayload(transaction: $0, categoryNames: names) }
         guard !payloads.isEmpty else { return }
         enqueue(payloads)
-        if autoFlushEnabled { flush() }
     }
 
     static func pendingCount() -> Int {
@@ -151,62 +221,319 @@ enum NASSyncService {
         persist([])
     }
 
+    /// 兼容旧调用名：执行一次每日批量同步。
     static func flush() {
-        guard NASSyncConfiguration.load().canSync else { return }
-        Task { await flushAsync() }
+        syncPendingDaily()
     }
 
-    /// 串行发送待发队列；HTTP 2xx 视为成功并移除该条，其余保留并安排退避重试。
-    static func flushAsync() async {
+    static func syncPendingDaily(completion: ((Bool) -> Void)? = nil) {
+        Task {
+            let success = await syncPendingDailyAsync()
+            completion?(success)
+        }
+    }
+
+    // MARK: - 后台每日任务
+
+    /// 注册系统后台处理任务，由 AppDelegate 在启动时调用。
+    static func registerBackgroundTask() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: backgroundTaskID, using: nil) { task in
+            guard let processing = task as? BGProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            syncPendingDaily { success in
+                scheduleDailyBackgroundTask()
+                processing.setTaskCompleted(success: success)
+            }
+        }
+    }
+
+    /// 调度下一次本地时间 22:30 的每日同步；系统会根据电量与网络情况在合理窗口执行。
+    static func scheduleDailyBackgroundTask() {
+        guard NASSyncConfiguration.load().canSync else { return }
+        let request = BGProcessingTaskRequest(identifier: backgroundTaskID)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = false
+        var calendar = Calendar.current
+        calendar.timeZone = .current
+        var components = calendar.dateComponents([.year, .month, .day], from: Date())
+        components.hour = 22
+        components.minute = 30
+        components.second = 0
+        let tonight = calendar.date(from: components) ?? Date().addingTimeInterval(3600)
+        request.earliestBeginDate = tonight > Date() ? tonight : calendar.date(byAdding: .day, value: 1, to: tonight)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    // MARK: - 每日批量同步核心
+
+    static func syncPendingDailyAsync() async -> Bool {
         let config = NASSyncConfiguration.load()
-        guard config.canSync, let endpoint = config.validatedEndpoint else { return }
+        guard config.canSync, let directory = config.normalizedDirectoryURL else { return true }
         lock.lock()
         if isFlushing {
             lock.unlock()
-            return
+            return true
         }
         isFlushing = true
         let snapshot = currentQueue()
         lock.unlock()
 
-        var failed = false
+        guard !snapshot.isEmpty else {
+            lock.lock()
+            isFlushing = false
+            lock.unlock()
+            return true
+        }
+
+        var byDate: [String: [NASSyncPayload]] = [:]
         for payload in snapshot {
-            do {
-                var request = URLRequest(url: endpoint)
-                request.httpMethod = "POST"
-                request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-                request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
-                request.timeoutInterval = 10
-                request.httpBody = try JSONEncoder().encode(payload)
-                let (_, response) = try await urlSession.data(for: request)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    failed = true
-                    break
+            byDate[payload.localDateKey, default: []].append(payload)
+        }
+
+        var syncedIDs = Set<String>()
+        var failed = false
+
+        do {
+            try await ensureDirectory(directory, config: config)
+            for (dateKey, items) in byDate.sorted(by: { $0.key < $1.key }) {
+                let fileURL = directory.appendingPathComponent("\(dateKey).json")
+                let existing = try await fetchDailyFile(fileURL, config: config)
+                var merged: [String: NASSyncPayload] = [:]
+                for item in existing { merged[item.txID] = item }
+                for item in items { merged[item.txID] = item }
+                let sorted = merged.values.sorted { lhs, rhs in
+                    if lhs.transactionDate != rhs.transactionDate { return lhs.transactionDate < rhs.transactionDate }
+                    return lhs.txID < rhs.txID
                 }
-                lock.lock()
-                var remaining = currentQueue()
-                remaining.removeAll { $0.txID == payload.txID }
-                pending = remaining
-                persist(remaining)
-                lock.unlock()
-            } catch {
-                failed = true
-                break
+                let daily = NASDailyLedgerFile(
+                    date: dateKey,
+                    generatedAt: ISO8601DateFormatter().string(from: Date()),
+                    transactions: sorted
+                )
+                let body = try JSONEncoder().encode(daily)
+                try await putData(body, to: fileURL, config: config, contentType: "application/json; charset=utf-8")
+                syncedIDs.formUnion(items.map { $0.txID })
             }
+            if !syncedIDs.isEmpty {
+                try await mergeCSV(
+                    csvURL: directory.appendingPathComponent(csvFileName),
+                    newItems: snapshot.filter { syncedIDs.contains($0.txID) },
+                    config: config
+                )
+            }
+        } catch {
+            failed = true
         }
 
         lock.lock()
+        if !failed {
+            let remaining = currentQueue().filter { !syncedIDs.contains($0.txID) }
+            pending = remaining
+            persist(remaining)
+        }
         isFlushing = false
         let stillPending = currentQueue().count
         lock.unlock()
 
-        if failed, stillPending > 0, retryDelay > 0 {
+        if failed && stillPending > 0 && retryDelay > 0 {
             let delay = retryDelay
             Task {
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                await flushAsync()
+                _ = await syncPendingDailyAsync()
             }
         }
+        return !failed
+    }
+
+    // MARK: - WebDAV 操作
+
+    private static func normalizedDirectoryURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              var components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = components.host, !host.isEmpty else { return nil }
+        if scheme == "http" && !isLocalHost(host) { return nil }
+        let segments = components.path.split(separator: "/", omittingEmptySubsequences: true)
+        let encoded = segments.compactMap { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) }
+        guard encoded.count == segments.count else { return nil }
+        components.percentEncodedPath = "/" + encoded.joined(separator: "/") + "/"
+        components.percentEncodedQuery = nil
+        components.percentEncodedFragment = nil
+        return components.url
+    }
+
+    private static func isLocalHost(_ host: String) -> Bool {
+        let lower = host.lowercased()
+        if lower == "localhost" || lower == "127.0.0.1" || lower.hasSuffix(".local") { return true }
+        let parts = lower.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        if parts[0] == 10 { return true }
+        if parts[0] == 192 && parts[1] == 168 { return true }
+        if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
+        return false
+    }
+
+    private static func webDAVRequest(
+        _ method: String,
+        _ url: URL,
+        config: NASSyncConfiguration,
+        body: Data? = nil,
+        contentType: String? = nil
+    ) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(config.authorizationHeader, forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 20
+        if let body {
+            request.httpBody = body
+            request.setValue(contentType ?? "application/octet-stream", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
+
+    /// WebDAV 目录逐级 MKCOL；405 表示目录已存在，视为成功。
+    private static func ensureDirectory(_ directory: URL, config: NASSyncConfiguration) async throws {
+        let key = directory.absoluteString
+        if ensuredDirectory == key { return }
+        guard var components = URLComponents(url: directory, resolvingAgainstBaseURL: false) else {
+            throw NASSyncError.http(-1)
+        }
+        let segments = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true)
+        var current = components
+        current.percentEncodedPath = "/"
+        current.percentEncodedQuery = nil
+        current.percentEncodedFragment = nil
+        for segment in segments {
+            current.percentEncodedPath += segment + "/"
+            guard let levelURL = current.url else { continue }
+            let request = webDAVRequest("MKCOL", levelURL, config: config)
+            let (_, response) = try await urlSession.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(code) || code == 405 else {
+                throw NASSyncError.http(code)
+            }
+        }
+        lock.lock()
+        ensuredDirectory = key
+        lock.unlock()
+    }
+
+    private static func fetchDailyFile(_ url: URL, config: NASSyncConfiguration) async throws -> [NASSyncPayload] {
+        let request = webDAVRequest("GET", url, config: config)
+        let (data, response) = try await urlSession.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw NASSyncError.http(-1) }
+        if http.statusCode == 404 { return [] }
+        guard (200..<300).contains(http.statusCode) else { throw NASSyncError.http(http.statusCode) }
+        return try JSONDecoder().decode(NASDailyLedgerFile.self, from: data).transactions
+    }
+
+    private static func putData(_ body: Data, to url: URL, config: NASSyncConfiguration, contentType: String) async throws {
+        let request = webDAVRequest("PUT", url, config: config, body: body, contentType: contentType)
+        let (_, response) = try await urlSession.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NASSyncError.http((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+    }
+
+    // MARK: - 累计 CSV 总表
+
+    private static func csvRow(_ payload: NASSyncPayload) -> [String] {
+        [
+            payload.txID,
+            payload.localDateKey,
+            payload.localTimeText,
+            payload.amount,
+            payload.type,
+            payload.merchant,
+            payload.categoryName ?? "",
+            payload.platform ?? "",
+            payload.paymentMethod ?? "",
+            payload.source
+        ]
+    }
+
+    private static func mergeCSV(csvURL: URL, newItems: [NASSyncPayload], config: NASSyncConfiguration) async throws {
+        var rowsByID: [String: [String]] = [:]
+        let getRequest = webDAVRequest("GET", csvURL, config: config)
+        let (data, response) = try await urlSession.data(for: getRequest)
+        guard let http = response as? HTTPURLResponse else { throw NASSyncError.http(-1) }
+        if (200..<300).contains(http.statusCode) {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            for row in parseCSVRows(text).dropFirst() where row.count >= 10 {
+                rowsByID[row[0]] = Array(row.prefix(10))
+            }
+        } else if http.statusCode != 404 {
+            throw NASSyncError.http(http.statusCode)
+        }
+
+        for item in newItems {
+            rowsByID[item.txID] = csvRow(item)
+        }
+        let sorted = rowsByID.values.sorted { lhs, rhs in
+            if lhs[1] != rhs[1] { return lhs[1] < rhs[1] }
+            if lhs[2] != rhs[2] { return lhs[2] < rhs[2] }
+            return lhs[0] < rhs[0]
+        }
+        let lines = [csvHeader] + sorted.map { $0.map(escapeCSV).joined(separator: ",") }
+        let csv = "\u{FEFF}" + lines.joined(separator: "\n") + "\n"
+        try await putData(Data(csv.utf8), to: csvURL, config: config, contentType: "text/csv; charset=utf-8")
+    }
+
+    private static func escapeCSV(_ value: String) -> String {
+        if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return value
+    }
+
+    private static func parseCSVRows(_ text: String) -> [[String]] {
+        let cleaned = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var quoted = false
+        var iterator = cleaned.makeIterator()
+        while let character = iterator.next() {
+            if quoted {
+                if character == "\"" {
+                    var lookahead = iterator
+                    if let next = lookahead.next(), next == "\"" {
+                        field.append("\"")
+                        _ = iterator.next()
+                    } else {
+                        quoted = false
+                    }
+                } else {
+                    field.append(character)
+                }
+            } else {
+                switch character {
+                case "\"":
+                    quoted = true
+                case ",":
+                    row.append(field)
+                    field = ""
+                case "\n":
+                    row.append(field)
+                    rows.append(row)
+                    row = []
+                    field = ""
+                case "\r":
+                    break
+                default:
+                    field.append(character)
+                }
+            }
+        }
+        if !field.isEmpty || !row.isEmpty {
+            row.append(field)
+            rows.append(row)
+        }
+        return rows.filter { !$0.allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     }
 
     // MARK: - 队列持久化（调用方必须已持有 lock）

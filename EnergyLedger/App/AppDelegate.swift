@@ -9,15 +9,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        NASSyncService.registerBackgroundTask()
+        NASSyncService.scheduleDailyBackgroundTask()
         return true
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
         Self.didEnterBackground = true
+        NASSyncService.scheduleDailyBackgroundTask()
     }
 
     func applicationWillEnterForeground(_ application: UIApplication) {
         Self.didEnterBackground = false
+        NASSyncService.scheduleDailyBackgroundTask()
+        NASSyncService.syncPendingDaily()
     }
 }
 

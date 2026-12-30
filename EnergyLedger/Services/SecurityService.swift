@@ -9,6 +9,7 @@ enum SecurityService {
     private static let encryptionKeyAccount = "pending_screenshot_key"
     private static let appLockAccount = "app_lock_enabled"
     private static let nasSyncTokenAccount = "nas_sync_bearer_token"
+    private static let nasSyncPasswordAccount = "nas_sync_webdav_password"
 
     private static func baseQuery(account: String) -> [String: Any] {
         [
@@ -100,6 +101,20 @@ enum SecurityService {
 
     static func clearNASSyncToken() {
         SecItemDelete(baseQuery(account: nasSyncTokenAccount) as CFDictionary)
+    }
+
+    /// NAS WebDAV 密码仅存于本机钥匙串，不落入 UserDefaults 或备份文件。
+    static var nasSyncPassword: String? {
+        string(for: nasSyncPasswordAccount)
+    }
+
+    static func setNASSyncPassword(_ password: String) {
+        let trimmed = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            SecItemDelete(baseQuery(account: nasSyncPasswordAccount) as CFDictionary)
+        } else {
+            setString(trimmed, for: nasSyncPasswordAccount)
+        }
     }
 
     static func unlockWithBiometrics() async -> Bool {

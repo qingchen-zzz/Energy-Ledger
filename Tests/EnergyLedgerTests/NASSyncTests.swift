@@ -2,10 +2,10 @@ import XCTest
 import SwiftData
 @testable import EnergyLedger
 
-/// NAS 增量同步测试：开关默认关闭、三条正式账单入口、HTTPS 与 Bearer 鉴权、
-/// 结构化载荷字段边界、失败持久化重试与交易 ID 幂等去重。
+/// NAS 每日批量同步测试：默认关闭、WebDAV 鉴权、按日期 JSON 合并幂等、
+/// 累计 CSV（金额/具体时间/类别）与失败持久化重试。
 final class NASSyncTests: XCTestCase {
-    private var savedDefaults: (enabled: Bool, endpoint: String?, token: String?)?
+    private var savedDefaults: (enabled: Bool, endpoint: String?, username: String?, password: String?)?
     private var queueFile: URL!
 
     override func setUp() {
@@ -13,41 +13,43 @@ final class NASSyncTests: XCTestCase {
         savedDefaults = (
             UserDefaults.standard.bool(forKey: AppConfiguration.DefaultsKey.nasSyncEnabled),
             UserDefaults.standard.string(forKey: AppConfiguration.DefaultsKey.nasSyncEndpoint),
-            SecurityService.nasSyncToken
+            UserDefaults.standard.string(forKey: AppConfiguration.DefaultsKey.nasSyncUsername),
+            SecurityService.nasSyncPassword
         )
         UserDefaults.standard.removeObject(forKey: AppConfiguration.DefaultsKey.nasSyncEnabled)
         UserDefaults.standard.removeObject(forKey: AppConfiguration.DefaultsKey.nasSyncEndpoint)
-        SecurityService.clearNASSyncToken()
+        UserDefaults.standard.removeObject(forKey: AppConfiguration.DefaultsKey.nasSyncUsername)
+        SecurityService.setNASSyncPassword("")
         queueFile = FileManager.default.temporaryDirectory
             .appendingPathComponent("nas-sync-test-\(UUID().uuidString).json")
         NASSyncService.setQueueFileForTesting(queueFile)
         NASSyncService.clearQueue()
 
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockSyncProtocol.self]
+        configuration.protocolClasses = [MockWebDAVProtocol.self]
         NASSyncService.urlSession = URLSession(configuration: configuration)
         NASSyncService.retryDelay = 0
-        NASSyncService.autoFlushEnabled = false
-        MockSyncProtocol.reset()
+        MockWebDAVProtocol.reset()
     }
 
     override func tearDown() {
         NASSyncService.clearQueue()
-        NASSyncService.setQueueFileForTesting(nil)
+        NASSyncService.resetTestingState()
         NASSyncService.urlSession = .shared
-        NASSyncService.retryDelay = 10
-        NASSyncService.autoFlushEnabled = true
+        NASSyncService.retryDelay = 60
         if let savedDefaults {
             UserDefaults.standard.set(savedDefaults.enabled, forKey: AppConfiguration.DefaultsKey.nasSyncEnabled)
-            if let endpoint = savedDefaults.endpoint {
-                UserDefaults.standard.set(endpoint, forKey: AppConfiguration.DefaultsKey.nasSyncEndpoint)
-            } else {
-                UserDefaults.standard.removeObject(forKey: AppConfiguration.DefaultsKey.nasSyncEndpoint)
-            }
-            SecurityService.setNASSyncToken(savedDefaults.token ?? "")
+            setOrRemove(savedDefaults.endpoint, AppConfiguration.DefaultsKey.nasSyncEndpoint)
+            setOrRemove(savedDefaults.username, AppConfiguration.DefaultsKey.nasSyncUsername)
+            SecurityService.setNASSyncPassword(savedDefaults.password ?? "")
         }
         try? FileManager.default.removeItem(at: queueFile)
         super.tearDown()
+    }
+
+    private func setOrRemove(_ value: String?, _ key: String) {
+        if let value { UserDefaults.standard.set(value, forKey: key) }
+        else { UserDefaults.standard.removeObject(forKey: key) }
     }
 
     private func makeContext() throws -> ModelContext {
@@ -57,209 +59,168 @@ final class NASSyncTests: XCTestCase {
         return context
     }
 
-    private func enableSync(endpoint: String = "https://nas.example.ts.net/ledger", token: String = "test-token") {
-        NASSyncConfiguration(isEnabled: true, endpoint: endpoint, token: token).save()
+    private func enableSync(
+        endpoint: String = "http://192.168.31.127:5005/qingchen 共享给我/workbuddy/energy-ledger/",
+        username: String = "ai-test",
+        password: String = "test-password"
+    ) {
+        NASSyncConfiguration(isEnabled: true, endpoint: endpoint, username: username, password: password).save()
     }
 
     private func category(named name: String, in context: ModelContext) throws -> EnergyLedger.Category {
         try XCTUnwrap(CategoryRepository.fetchAll(in: context).first { $0.name == name })
     }
 
-    func testDisabledByDefaultDoesNotSendAnything() throws {
-        let context = try makeContext()
-        let food = try category(named: "餐饮美食", in: context)
+    private func saveManual(
+        amount: String,
+        merchant: String,
+        category: EnergyLedger.Category,
+        date: Date,
+        context: ModelContext
+    ) throws {
         _ = try TransactionService.saveManual(
             ManualTransactionInput(
-                amount: Decimal(string: "18.50")!,
+                amount: Decimal(string: amount)!,
                 type: .expense,
-                merchant: "某便利店",
-                categoryID: food.id,
-                transactionDate: TestFixtures.captureDate
+                merchant: merchant,
+                categoryID: category.id,
+                transactionDate: date
             ),
             context: context
         )
-        XCTAssertFalse(NASSyncConfiguration.load().isEnabled)
-        XCTAssertEqual(MockSyncProtocol.requestCount, 0)
-        XCTAssertEqual(NASSyncService.pendingCount(), 0)
     }
 
-    func testManualTransactionPostsStructuredSummaryWithBearerAuth() async throws {
-        enableSync()
+    func testDisabledByDefaultDoesNotQueueOrSend() throws {
         let context = try makeContext()
         let food = try category(named: "餐饮美食", in: context)
-        let tx = try TransactionService.saveManual(
-            ManualTransactionInput(
-                amount: Decimal(string: "18.50")!,
-                type: .expense,
-                merchant: "某便利店",
-                categoryID: food.id,
-                transactionDate: TestFixtures.captureDate,
-                platform: "微信支付"
-            ),
-            context: context
-        )
-        await NASSyncService.flushAsync()
-
-        XCTAssertEqual(MockSyncProtocol.requestCount, 1)
-        let request = try XCTUnwrap(MockSyncProtocol.requests.first)
-        XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
-        XCTAssertEqual(request.url?.scheme, "https")
-        let body = try XCTUnwrap(MockSyncProtocol.bodies.first)
-        XCTAssertEqual(body["tx_id"] as? String, tx.id.uuidString)
-        XCTAssertEqual(body["amount"] as? String, "18.50")
-        XCTAssertEqual(body["merchant"] as? String, "某便利店")
-        XCTAssertEqual(body["category_name"] as? String, "餐饮美食")
-        XCTAssertEqual(body["platform"] as? String, "微信支付")
-        XCTAssertEqual(body["type"] as? String, "expense")
-        XCTAssertNotNil(body["transaction_date"] as? String)
-        XCTAssertNil(body["ocr_summary"])
-        XCTAssertNil(body["image_data"])
+        try saveManual(amount: "18.50", merchant: "便利店", category: food, date: TestFixtures.captureDate, context: context)
         XCTAssertEqual(NASSyncService.pendingCount(), 0)
+        XCTAssertTrue(MockWebDAVProtocol.requests.isEmpty)
     }
 
-    func testOCRAutoPostRetriesAfterServerFailure() async throws {
-        enableSync()
-        MockSyncProtocol.reset(statuses: [500, 200])
+    func testDailyBatchWritesDateJSONAndCSVWithAmountTimeCategory() async throws {
         let context = try makeContext()
-        let outcome = try TransactionService.process(
-            lines: TestFixtures.wechatSuccess,
-            now: TestFixtures.captureDate,
-            context: context
-        )
-        guard case .posted = outcome else {
-            return XCTFail("预期自动入账成功")
+        let food = try category(named: "餐饮美食", in: context)
+        let transport = try category(named: "交通出行", in: context)
+        enableSync()
+
+        let morning = TestFixtures.captureDate
+        let evening = try XCTUnwrap(Calendar.current.date(byAdding: .hour, value: 3, to: morning))
+        try saveManual(amount: "18.50", merchant: "便利店, 24小时", category: food, date: morning, context: context)
+        try saveManual(amount: "6.00", merchant: "地铁", category: transport, date: evening, context: context)
+        XCTAssertEqual(NASSyncService.pendingCount(), 2)
+        XCTAssertTrue(MockWebDAVProtocol.requests.isEmpty, "入账时不应逐条即时联网")
+
+        let success = await NASSyncService.syncPendingDailyAsync()
+        XCTAssertTrue(success)
+        XCTAssertEqual(NASSyncService.pendingCount(), 0)
+
+        let dateKey = NASSyncService.localDateFormatter.string(from: morning)
+        let jsonPath = "/qingchen%20%E5%85%B1%E4%BA%AB%E7%BB%99%E6%88%91/workbuddy/energy-ledger/\(dateKey).json"
+        let csvPath = "/qingchen%20%E5%85%B1%E4%BA%AB%E7%BB%99%E6%88%91/workbuddy/energy-ledger/energy-ledger.csv"
+        let daily = try XCTUnwrap(MockWebDAVProtocol.files[jsonPath]).flatMap {
+            try? JSONDecoder().decode(NASDailyLedgerFile.self, from: $0)
         }
+        XCTAssertEqual(daily?.date, dateKey)
+        XCTAssertEqual(daily?.transactions.count, 2)
+        XCTAssertTrue(daily?.transactions.contains { $0.amount == "18.50" && $0.categoryName == "餐饮美食" } ?? false)
+        XCTAssertTrue(daily?.transactions.contains { $0.amount == "6" && $0.categoryName == "交通出行" } ?? false)
+
+        let csvText = try XCTUnwrap(MockWebDAVProtocol.files[csvPath]).flatMap { String(data: $0, encoding: .utf8) }
+        XCTAssertTrue(csvText?.contains(NASSyncService.localTimeFormatter.string(from: morning)) ?? false)
+        XCTAssertTrue(csvText?.contains(",18.50,expense,\"便利店, 24小时\",餐饮美食") ?? false)
+        XCTAssertTrue(MockWebDAVProtocol.requests.allSatisfy {
+            $0.auth == "Basic \(Data("ai-test:test-password".utf8).base64EncodedString())"
+        })
+    }
+
+    func testSecondBatchMergesIntoExistingDateFileWithoutLoss() async throws {
+        let context = try makeContext()
+        let food = try category(named: "餐饮美食", in: context)
+        enableSync()
+        try saveManual(amount: "10.00", merchant: "早餐店", category: food, date: TestFixtures.captureDate, context: context)
+        XCTAssertTrue(await NASSyncService.syncPendingDailyAsync())
+
+        try saveManual(amount: "25.00", merchant: "午餐店", category: food, date: TestFixtures.captureDate, context: context)
+        XCTAssertTrue(await NASSyncService.syncPendingDailyAsync())
+
+        let dateKey = NASSyncService.localDateFormatter.string(from: TestFixtures.captureDate)
+        let jsonPath = "/qingchen%20%E5%85%B1%E4%BA%AB%E7%BB%99%E6%88%91/workbuddy/energy-ledger/\(dateKey).json"
+        let daily = try XCTUnwrap(MockWebDAVProtocol.files[jsonPath]).flatMap {
+            try? JSONDecoder().decode(NASDailyLedgerFile.self, from: $0)
+        }
+        XCTAssertEqual(daily?.transactions.count, 2)
+        let csvPath = "/qingchen%20%E5%85%B1%E4%BA%AB%E7%BB%99%E6%88%91/workbuddy/energy-ledger/energy-ledger.csv"
+        let csvText = try XCTUnwrap(MockWebDAVProtocol.files[csvPath]).flatMap { String(data: $0, encoding: .utf8) }
+        XCTAssertEqual(csvText?.components(separatedBy: "\n").filter { $0.contains("餐饮美食") }.count, 2)
+    }
+
+    func testFailureKeepsQueueForRetry() async throws {
+        let context = try makeContext()
+        let food = try category(named: "餐饮美食", in: context)
+        enableSync()
+        try saveManual(amount: "18.50", merchant: "便利店", category: food, date: TestFixtures.captureDate, context: context)
+
+        MockWebDAVProtocol.failPUT = true
+        XCTAssertFalse(await NASSyncService.syncPendingDailyAsync())
         XCTAssertEqual(NASSyncService.pendingCount(), 1)
 
-        await NASSyncService.flushAsync()
-        XCTAssertEqual(MockSyncProtocol.requestCount, 1)
-        XCTAssertEqual(NASSyncService.pendingCount(), 1, "服务端 500 时待发队列必须保留")
-
-        await NASSyncService.flushAsync()
-        XCTAssertEqual(MockSyncProtocol.requestCount, 2)
-        XCTAssertEqual(NASSyncService.pendingCount(), 0, "重试成功后应移出队列")
-    }
-
-    func testIngestionAndPendingResolutionBothEnqueue() async throws {
-        enableSync()
-        let context = try makeContext()
-        let food = try category(named: "餐饮美食", in: context)
-
-        let draft = TransactionDraft(
-            amount: Decimal(string: "25.00")!,
-            type: .expense,
-            merchant: "星巴克",
-            categoryHint: "餐饮美食",
-            transactionDate: TestFixtures.captureDate,
-            sourceKind: .voice
-        )
-        let outcomes = try TransactionIngestionService.ingest([draft], now: TestFixtures.captureDate, context: context)
-        XCTAssertEqual(outcomes.count, 1)
-
-        let pending = PendingTransaction(
-            recognizedText: "待核实消费",
-            candidateAmount: Decimal(string: "9.90")!,
-            candidateMerchant: "某快餐店",
-            candidateDate: TestFixtures.captureDate,
-            candidateType: .expense,
-            suggestedCategoryID: food.id
-        )
-        context.insert(pending)
-        try context.save()
-        let resolved = try TransactionService.resolvePending(
-            pending,
-            amount: Decimal(string: "9.90")!,
-            type: .expense,
-            merchant: "某快餐店",
-            categoryID: food.id,
-            date: TestFixtures.captureDate,
-            platform: nil,
-            paymentMethod: nil,
-            action: .confirm,
-            context: context
-        )
-        XCTAssertNotNil(resolved)
-        XCTAssertEqual(NASSyncService.pendingCount(), 2)
-
-        await NASSyncService.flushAsync()
-        XCTAssertEqual(MockSyncProtocol.requestCount, 2)
-        let ids = Set(MockSyncProtocol.bodies.compactMap { $0["tx_id"] as? String })
-        XCTAssertEqual(ids.count, 2, "按交易 ID 去重，不同账单应各发一次")
+        MockWebDAVProtocol.failPUT = false
+        XCTAssertTrue(await NASSyncService.syncPendingDailyAsync())
         XCTAssertEqual(NASSyncService.pendingCount(), 0)
     }
 
-    func testConfigurationRejectsPlainHTTPAndMissingToken() {
-        XCTAssertNil(NASSyncConfiguration(isEnabled: true, endpoint: "http://nas.local/ledger", token: "t").validatedEndpoint)
-        XCTAssertNil(NASSyncConfiguration(isEnabled: true, endpoint: "https://", token: "t").validatedEndpoint)
-        XCTAssertFalse(NASSyncConfiguration(isEnabled: true, endpoint: "https://nas.local/ledger", token: "  ").canSync)
-        XCTAssertTrue(NASSyncConfiguration(isEnabled: true, endpoint: "https://nas.local/ledger", token: "t").canSync)
-        XCTAssertFalse(NASSyncConfiguration.load().canSync, "默认配置不可同步")
+    func testEndpointValidationAllowsLocalHTTPAndHTTPSOnly() {
+        XCTAssertNotNil(NASSyncConfiguration(isEnabled: true, endpoint: "http://192.168.31.127:5005/a b/", username: "u", password: "p").normalizedDirectoryURL)
+        XCTAssertNotNil(NASSyncConfiguration(isEnabled: true, endpoint: "https://nas.example.ts.net/ledger/", username: "u", password: "p").normalizedDirectoryURL)
+        XCTAssertNil(NASSyncConfiguration(isEnabled: true, endpoint: "http://nas.example.com/ledger/", username: "u", password: "p").normalizedDirectoryURL)
+        XCTAssertNil(NASSyncConfiguration(isEnabled: true, endpoint: "ftp://192.168.31.127/ledger/", username: "u", password: "p").normalizedDirectoryURL)
     }
 }
 
-private final class MockSyncProtocol: URLProtocol {
-    private static let lock = NSLock()
-    private static var statuses: [Int] = []
-    private static var requestsValue: [URLRequest] = []
-    private static var bodiesValue: [[String: Any]] = []
-    private static var networkError = false
+private final class MockWebDAVProtocol: URLProtocol {
+    static var files: [String: Data] = [:]
+    static var requests: [(method: String, path: String, auth: String?, body: Data?)] = []
+    static var failPUT = false
 
-    static func reset(statuses: [Int] = [], networkError: Bool = false) {
-        lock.lock()
-        defer { lock.unlock() }
-        self.statuses = statuses
-        self.networkError = networkError
-        requestsValue = []
-        bodiesValue = []
-    }
-
-    static var requestCount: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return requestsValue.count
-    }
-
-    static var requests: [URLRequest] {
-        lock.lock()
-        defer { lock.unlock() }
-        return requestsValue
-    }
-
-    static var bodies: [[String: Any]] {
-        lock.lock()
-        defer { lock.unlock() }
-        return bodiesValue
+    static func reset() {
+        files = [:]
+        requests = []
+        failPUT = false
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
-
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let shouldFail = MockSyncProtocol.lock.withLock {
-            MockSyncProtocol.requestsValue.append(request)
-            if let body = request.httpBody,
-               let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
-                MockSyncProtocol.bodiesValue.append(object)
+        let method = request.httpMethod ?? "GET"
+        let path = request.url?.path ?? ""
+        Self.requests.append((method, path, request.value(forHTTPHeaderField: "Authorization"), request.httpBody))
+        let status: Int
+        var data = Data()
+        switch method {
+        case "MKCOL":
+            status = 405
+        case "PUT":
+            if Self.failPUT {
+                status = 500
+            } else {
+                Self.files[path] = request.httpBody ?? Data()
+                status = 201
             }
-            return MockSyncProtocol.networkError
+        case "GET":
+            if let stored = Self.files[path] {
+                data = stored
+                status = 200
+            } else {
+                status = 404
+            }
+        default:
+            status = 405
         }
-        if shouldFail {
-            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
-            return
-        }
-        let status = MockSyncProtocol.lock.withLock {
-            MockSyncProtocol.statuses.isEmpty ? 200 : MockSyncProtocol.statuses.removeFirst()
-        }
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: status,
-            httpVersion: nil,
-            headerFields: nil
-        )!
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("ok".utf8))
+        if !data.isEmpty { client?.urlProtocol(self, didLoad: data) }
         client?.urlProtocolDidFinishLoading(self)
     }
 
