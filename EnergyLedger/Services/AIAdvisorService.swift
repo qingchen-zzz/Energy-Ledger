@@ -69,7 +69,8 @@ struct AIAdvisorConfiguration: Equatable {
     }
 }
 
-/// 发给 AI 的支出聚合摘要：只有总额、类别分布与预算，不含商户明细、截图与 OCR 原文。
+/// 发给 AI 的支出聚合摘要：只有总额、类别分布与预算，不含截图与 OCR 原文。
+/// （提问时还会额外附带最近 120 笔账单明细快照，见 loadLedgerSnapshotJSON。）
 struct SpendingDigest {
     var source: String
     var periodTitle: String
@@ -116,19 +117,21 @@ struct SavingsPlan: Identifiable {
 enum AIAdvisorError: LocalizedError {
     case notConfigured
     case invalidURL
-    case http(Int)
+    case http(Int, String?)
     case invalidResponse
 
     var errorDescription: String? {
         switch self {
         case .notConfigured: return "请先在「设置 → AI 省钱跟进」中开启并填写接口地址、模型与密钥。"
         case .invalidURL: return "接口地址无效。请填写 https 地址，或本机/局域网的 http 地址，并以 /v1 结尾。"
-        case .http(let code):
+        case .http(let code, let detail):
+            let suffix = (detail?.trimmingCharacters(in: .whitespacesAndNewlines)).map { "：\($0)" } ?? ""
             switch code {
-            case 401, 403: return "AI 接口鉴权失败（\(code)），请检查 API Key。"
-            case 404: return "接口地址不存在（404），请检查 Base URL 是否需要以 /v1 结尾。"
-            case 429: return "请求过于频繁或额度不足（429），请稍后再试。"
-            default: return "AI 接口返回错误（\(code)）。"
+            case 400: return "AI 接口拒绝了请求（400）\(suffix)。请检查模型名是否正确（推理模型请用 deepseek-chat 等名称）。"
+            case 401, 403: return "AI 接口鉴权失败（\(code)）\(suffix)，请检查 API Key。"
+            case 404: return "接口地址不存在（404）\(suffix)，请检查 Base URL 是否需要以 /v1 结尾。"
+            case 429: return "请求过于频繁或额度不足（429）\(suffix)，请稍后再试。"
+            default: return "AI 接口返回错误（\(code)）\(suffix)。"
             }
         case .invalidResponse: return "AI 返回内容格式异常，请重试。"
         }
@@ -361,15 +364,20 @@ enum AIAdvisorService {
         config: AIAdvisorConfiguration,
         userPrompt: String
     ) async throws -> String {
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": config.model.trimmingCharacters(in: .whitespacesAndNewlines),
             "messages": [
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": userPrompt]
             ],
-            "temperature": 0.4,
             "max_tokens": 1600
         ]
+        // 推理模型（deepseek-reasoner / o1 / r1 等）不支持采样参数，带上 temperature 会直接 400。
+        let modelName = config.model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isReasoningModel = modelName.contains("reasoner") || modelName.hasPrefix("o1") || modelName.hasPrefix("o3") || modelName.hasPrefix("r1")
+        if !isReasoningModel {
+            body["temperature"] = 0.4
+        }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 45
@@ -379,7 +387,16 @@ enum AIAdvisorService {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { throw AIAdvisorError.http(code) }
+        guard (200..<300).contains(code) else {
+            // 把服务端返回的 error.message 带出来，方便排查模型名/额度/参数问题。
+            var detail: String?
+            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = json["error"] as? [String: Any],
+               let message = error["message"] as? String {
+                detail = message
+            }
+            throw AIAdvisorError.http(code, detail)
+        }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
               let first = choices.first,

@@ -22,7 +22,7 @@ struct AIAdvisorSettingsView: View {
                         message = nil
                     }
                 ))
-                Text("默认关闭。开启后，「帮你跟进」页面会把近 30 天的支出聚合统计（总额、类别分布、日均、预算）发送给你配置的 OpenAI 兼容 AI 接口，用于生成省钱计划与回答提问；不发送截图、OCR 原文与商户明细。")
+                Text("默认关闭。开启后，「帮你跟进」页面会把你提问时的两类数据发送给你配置的 OpenAI 兼容 AI 接口：① 近 30 天支出聚合统计（总额、类别分布、日均、预算）；② 最近 120 笔账单明细（日期、金额、商户、分类、备注），用于让 AI 归纳账单并代你新增/修改/删除。不会发送任何截图、OCR 原文或图片；API Key 仅存本机钥匙串。使用 DeepSeek 等第三方服务时，上述明细会离开本机并由对方按其隐私政策处理。")
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
             }
@@ -55,6 +55,9 @@ struct AIAdvisorSettingsView: View {
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
                 Text("公网请使用 HTTPS；HTTP 仅允许 localhost、.local 与私有网段。API Key 仅存于本机钥匙串，不包含在 .energybackup 备份中。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+                Text("用第三方中转或聚合平台时，请以对方给你的 Base URL 与模型名原样填写（模型名必须与账号实际可用的模型一致）；填好后点「测试连接」，显示“连接成功”即已生效。")
                     .font(.caption)
                     .foregroundStyle(AppTheme.secondaryText)
             }
