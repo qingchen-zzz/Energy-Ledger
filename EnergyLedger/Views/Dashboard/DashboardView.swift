@@ -399,14 +399,16 @@ private struct HomeBillsSection: View {
                 .foregroundStyle(AppTheme.energyBlue)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(tx.merchant).font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                    // 主标题优先显示消费大类（如「餐饮」），具体商户与时间放在次行。
+                    Text(vm.categoryName(for: tx.categoryID) ?? "未分类")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.primaryText).lineLimit(1)
                     if tx.verificationStatus == .needsReview {
                         Text("待核实").font(.caption2).foregroundStyle(.orange)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Color.orange.opacity(0.12), in: Capsule())
                     }
                 }
-                Text("\(vm.categoryName(for: tx.categoryID) ?? "未分类") · \(LedgerFormatters.hourMinute.string(from: tx.transactionDate))")
+                Text("\(LedgerFormatters.hourMinute.string(from: tx.transactionDate)) · \(tx.merchant)")
                     .font(.caption2).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 4)

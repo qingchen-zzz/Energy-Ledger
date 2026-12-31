@@ -200,8 +200,6 @@ final class AdvisorChatController: ObservableObject {
 struct AdvisorChatOverlay: View {
     @ObservedObject var chat: AdvisorChatController
     @Environment(\.modelContext) private var context
-    @State private var showPhotoPicker = false
-    @State private var photoItem: PhotosPickerItem?
     @State private var showSettings = false
 
     var body: some View {
@@ -284,23 +282,13 @@ struct AdvisorChatOverlay: View {
 
             messagesArea
 
-            composer
+            AdvisorComposer(chat: chat)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
         }
         .frame(maxHeight: 540)
         .glassSurface(cornerRadius: 26)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
-        .onChange(of: photoItem) { _, item in
-            guard let item else { return }
-            photoItem = nil
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                    chat.sendImage(image, context: context)
-                } else {
-                    chat.errorMessage = "无法读取所选图片。"
-                }
-            }
-        }
     }
 
     private var messagesArea: some View {
@@ -384,8 +372,19 @@ struct AdvisorChatOverlay: View {
         }
     }
 
-    private var composer: some View {
-        HStack(spacing: 8) {
+}
+
+// MARK: - 液态玻璃提问条（首页 / 预算 / 跟进页底部与聊天浮层共用）
+
+/// 一个液态玻璃胶囊里并排放：＋（快捷提问 / 发图片）、输入框、语音；不设发送按钮，键盘回车即发送。
+struct AdvisorComposer: View {
+    @ObservedObject var chat: AdvisorChatController
+    @Environment(\.modelContext) private var context
+    @State private var showPhotoPicker = false
+    @State private var photoItem: PhotosPickerItem?
+
+    var body: some View {
+        HStack(spacing: 6) {
             Menu {
                 Button("这个月哪类开销最该压缩？") { chat.submit("这个月哪类开销最该压缩？", context: context) }
                 Button("帮我定一个下个月省钱目标") { chat.submit("帮我定一个下个月省钱目标", context: context) }
@@ -398,45 +397,44 @@ struct AdvisorChatOverlay: View {
                 }
             } label: {
                 Image(systemName: "plus.circle")
-                    .font(.title2)
+                    .font(.title3)
                     .foregroundStyle(AppTheme.secondaryText)
             }
             .accessibilityLabel("更多：快捷提问或发图片")
 
-            HStack(spacing: 6) {
-                TextField("问点什么…", text: $chat.draft)
-                    .font(.subheadline)
-                    .submitLabel(.send)
-                    .onSubmit { chat.submit(chat.draft, context: context) }
-                Button {
-                    if chat.voice.isRecording {
-                        chat.voice.stop()
-                    } else {
-                        chat.voice.start()
-                    }
-                } label: {
-                    Image(systemName: chat.voice.isRecording ? "mic.fill" : "mic")
-                        .foregroundStyle(chat.voice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
-                }
-                .accessibilityLabel(chat.voice.isRecording ? "停止语音输入" : "语音输入")
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .glassSurface(cornerRadius: 20)
+            TextField("想让 Energy 帮你做什么？", text: $chat.draft)
+                .font(.subheadline)
+                .submitLabel(.send)
+                .onSubmit { chat.submit(chat.draft, context: context) }
 
             Button {
-                chat.submit(chat.draft, context: context)
+                if chat.voice.isRecording {
+                    chat.voice.stop()
+                } else {
+                    chat.voice.start()
+                }
             } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.busy
-                                     ? AppTheme.secondaryText : AppTheme.energyBlue)
+                Image(systemName: chat.voice.isRecording ? "mic.fill" : "mic")
+                    .font(.body)
+                    .foregroundStyle(chat.voice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
             }
-            .disabled(chat.busy || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("发送")
+            .accessibilityLabel(chat.voice.isRecording ? "停止语音输入" : "语音输入")
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 7)
+        .glassSurface(cornerRadius: 22)
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            photoItem = nil
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    chat.sendImage(image, context: context)
+                } else {
+                    chat.errorMessage = "无法读取所选图片。"
+                }
+            }
+        }
     }
 }
 
@@ -490,22 +488,36 @@ struct AIAdvisorView: View {
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
 
-                heroCard
-
-                Text("跟进方案")
-                    .font(.headline)
-                    .foregroundStyle(AppTheme.primaryText)
-                    .padding(.horizontal, AppTheme.pagePadding)
-                    .overlay(alignment: .trailing) {
-                        Text("长按卡片可排序")
-                            .font(.caption2)
-                            .foregroundStyle(AppTheme.secondaryText)
-                            .padding(.trailing, AppTheme.pagePadding)
+                // ===== 正在跟进（上方）=====
+                sectionTitle("正在跟进")
+                if aiEnabled {
+                    if let plan {
+                        // 开启 AI 省钱后：蓝色卡片换成绿色的「最新跟进方案」状态卡。
+                        latestPlanCard(plan)
+                            .padding(.horizontal, AppTheme.pagePadding)
+                    } else {
+                        latestPlanPendingCard
+                            .padding(.horizontal, AppTheme.pagePadding)
                     }
-
-                ForEach(planItems) { item in
-                    followUpPlanCard(item)
+                } else {
+                    heroCard
+                }
+                ForEach(activePlans) { item in
+                    planRow(item, active: true)
+                }
+                if !aiEnabled && activePlans.isEmpty {
+                    Text("还没有正在跟进的方案：开启下方推荐方案，或开启 AI 省钱跟进生成最新方案。")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondaryText)
                         .padding(.horizontal, AppTheme.pagePadding)
+                }
+
+                // ===== 为你推荐（下方，与正在跟进分开展示）=====
+                if !recommendedPlans.isEmpty {
+                    sectionTitle("为你推荐", hint: "长按卡片可排序 · 左滑可删除")
+                    ForEach(recommendedPlans) { item in
+                        planRow(item, active: false)
+                    }
                 }
 
                 // 自定义方案入口：手动新增；AI 也可通过 update_plan 动作自动创建。
@@ -601,6 +613,12 @@ struct AIAdvisorView: View {
         .task {
             await reload()
         }
+        .onChange(of: showSettings) { _, showing in
+            // 从设置页开启 AI 回来后：立即生成最新跟进方案（绿色状态卡）。
+            if !showing, plan == nil, AIAdvisorConfiguration.load().canCall, !planBusy {
+                generatePlan()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .followUpPlansChanged)) { _ in
             planItems = FollowUpPlanStore.load()
         }
@@ -614,6 +632,164 @@ struct AIAdvisorView: View {
     /// 点击列表空白处收起键盘。
     private func hideKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private var aiEnabled: Bool {
+        AIAdvisorConfiguration.load().canCall
+    }
+
+    private var activePlans: [FollowUpPlanItem] {
+        planItems.filter { $0.isActive == true }
+    }
+
+    private var recommendedPlans: [FollowUpPlanItem] {
+        planItems.filter { $0.isActive != true }
+    }
+
+    /// 分区标题（标题与提示同一行排布，不再用 overlay 叠字）。
+    private func sectionTitle(_ text: String, hint: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(text)
+                .font(.headline)
+                .foregroundStyle(AppTheme.primaryText)
+            if let hint {
+                Text(hint)
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, AppTheme.pagePadding)
+    }
+
+    /// 方案行：自定义方案包一层左滑删除；内置方案不能删。
+    @ViewBuilder
+    private func planRow(_ item: FollowUpPlanItem, active: Bool) -> some View {
+        if item.isBuiltin {
+            followUpPlanCard(item, active: active)
+                .padding(.horizontal, AppTheme.pagePadding)
+        } else {
+            SwipeToDeleteCard(onDelete: {
+                withAnimation {
+                    planItems.removeAll { $0.id == item.id }
+                    FollowUpPlanStore.save(planItems)
+                }
+            }) {
+                followUpPlanCard(item, active: active)
+            }
+            .padding(.horizontal, AppTheme.pagePadding)
+        }
+    }
+
+    /// 「开启」= 进入正在跟进（置顶并让 AI 按方案出一次结果）；「关闭」= 退出跟进回到推荐列表。
+    private func togglePlan(_ item: FollowUpPlanItem, toActive: Bool) {
+        guard let index = planItems.firstIndex(where: { $0.id == item.id }) else { return }
+        planItems[index].isActive = toActive
+        planItems[index].updatedAt = Date()
+        if toActive {
+            let updated = planItems.remove(at: index)
+            planItems.insert(updated, at: 0)
+        }
+        FollowUpPlanStore.save(planItems)
+        if toActive {
+            chat.submit(item.prompt, context: context)
+        }
+    }
+
+    /// 开启 AI 后的绿色「最新跟进方案」卡：替代原来的蓝色卡片。
+    private func latestPlanCard(_ current: SavingsPlan) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(AppTheme.incomeGreen)
+                    .frame(width: 8, height: 8)
+                Text("最新跟进方案")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.incomeGreen)
+                Text("跟进中")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(AppTheme.incomeGreen, in: Capsule())
+                Spacer()
+                Button {
+                    generatePlan()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.incomeGreen)
+                        .frame(width: 28, height: 28)
+                }
+                .disabled(planBusy)
+                .accessibilityLabel("重新生成最新跟进方案")
+            }
+            Text("发现 \(current.opportunityCount) 项省钱机会 · 每月预计少花 ¥\(current.estimatedMonthlySaving)")
+                .font(.headline)
+                .foregroundStyle(AppTheme.primaryText)
+            if !current.summary.isEmpty {
+                Text(current.summary)
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !current.tips.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(current.tips.enumerated()), id: \.offset) { _, tip in
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "leaf.fill")
+                                .font(.caption2)
+                                .foregroundStyle(AppTheme.incomeGreen)
+                                .padding(.top, 2)
+                            Text(tip)
+                                .font(.caption)
+                                .foregroundStyle(AppTheme.primaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            Text("由 AI 根据\(digest.source) \(digest.transactionCount) 笔支出计算，参考预估，实际效果因人而异。")
+                .font(.caption2)
+                .foregroundStyle(AppTheme.secondaryText)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.incomeGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(AppTheme.incomeGreen.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    /// 开启 AI 但还没有生成方案时的绿色占位卡。
+    private var latestPlanPendingCard: some View {
+        HStack(spacing: 8) {
+            if planBusy {
+                ProgressView().controlSize(.small)
+                Text("AI 正在生成最新跟进方案…")
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.primaryText)
+            } else {
+                Circle().fill(AppTheme.incomeGreen).frame(width: 8, height: 8)
+                Text("还没有最新跟进方案")
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.primaryText)
+            }
+            Spacer()
+            if !planBusy {
+                Button("生成") { generatePlan() }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.incomeGreen)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.incomeGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+                .stroke(AppTheme.incomeGreen.opacity(0.35), lineWidth: 1)
+        )
     }
 
     private var heroCard: some View {
@@ -708,26 +884,37 @@ struct AIAdvisorView: View {
     }
 
     /// 跟进方案卡片：说明文案与提示词均来自 FollowUpPlanStore（AI 可通过 update_plan / plan_stats 修改）。
+    /// active=true 为「正在跟进」卡：带绿色跟进中标记，右上角按钮为「关闭」；否则是推荐卡，按钮为「开启」。
     @ViewBuilder
-    private func followUpPlanCard(_ item: FollowUpPlanItem) -> some View {
+    private func followUpPlanCard(_ item: FollowUpPlanItem, active: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 planIcon(item.icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(.headline)
-                        .foregroundStyle(AppTheme.primaryText)
+                    HStack(spacing: 6) {
+                        Text(item.title)
+                            .font(.headline)
+                            .foregroundStyle(AppTheme.primaryText)
+                        if active {
+                            Text("跟进中")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(AppTheme.incomeGreen)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(AppTheme.incomeGreen.opacity(0.12), in: Capsule())
+                        }
+                    }
                     Text(item.subtitle)
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
-                Button("开启") { chat.submit(item.prompt, context: context) }
+                Button(active ? "关闭" : "开启") { togglePlan(item, toActive: !active) }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
-                    .background(AppTheme.energyBlueSoft, in: Capsule())
-                    .foregroundStyle(AppTheme.energyBlue)
+                    .background(active ? AppTheme.incomeGreen.opacity(0.12) : AppTheme.energyBlueSoft, in: Capsule())
+                    .foregroundStyle(active ? AppTheme.incomeGreen : AppTheme.energyBlue)
             }
             if !item.detail.isEmpty {
                 Text(item.detail)
@@ -789,17 +976,6 @@ struct AIAdvisorView: View {
                     .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
-            if !item.isBuiltin {
-                Button(role: .destructive) {
-                    planItems.removeAll { $0.id == item.id }
-                    FollowUpPlanStore.save(planItems)
-                } label: {
-                    Text("删除该方案")
-                        .font(.caption2)
-                        .foregroundStyle(AppTheme.expenseRed)
-                }
-                .buttonStyle(.plain)
-            }
         }
         .padding(14)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
@@ -822,17 +998,6 @@ struct AIAdvisorView: View {
                 withAnimation { movePlan(item, offset: 1) }
             } label: {
                 Label("下移", systemImage: "arrow.down")
-            }
-            if !item.isBuiltin {
-                Divider()
-                Button(role: .destructive) {
-                    withAnimation {
-                        planItems.removeAll { $0.id == item.id }
-                        FollowUpPlanStore.save(planItems)
-                    }
-                } label: {
-                    Label("删除该方案", systemImage: "trash")
-                }
             }
         }
     }
@@ -918,5 +1083,79 @@ struct AIAdvisorView: View {
             text = String(text[..<range.lowerBound])
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// ScrollView 里没有原生 swipeActions，这里用拖拽手势给自定义方案卡片做左滑删除。
+private struct SwipeToDeleteCard<Content: View>: View {
+    let onDelete: () -> Void
+    @ViewBuilder var content: () -> Content
+    @State private var offset: CGFloat = 0
+    @State private var opened = false
+    private let revealWidth: CGFloat = 76
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            // 删除按钮垫底（未展开时不接收点击）。
+            Button(role: .destructive, action: onDelete) {
+                VStack(spacing: 4) {
+                    Image(systemName: "trash")
+                        .font(.subheadline.weight(.semibold))
+                    Text("删除")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(.white)
+                .frame(width: revealWidth - 8)
+                .frame(maxHeight: .infinity)
+                .background(Color(red: 0.90, green: 0.26, blue: 0.24), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .opacity(offset < -4 ? 1 : 0)
+            .allowsHitTesting(offset < -4)
+
+            content()
+                .offset(x: offset)
+                .contentShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+                // 高优先级：卡片里的按钮不抢手势，横向左滑才会识别为删除手势；
+                // 竖向滑动不改状态，交还页面滚动。
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 16)
+                        .onChanged { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            let base: CGFloat = opened ? -revealWidth : 0
+                            offset = min(0, max(-revealWidth, base + value.translation.width))
+                        }
+                        .onEnded { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            let shouldOpen = offset < -revealWidth / 2
+                            opened = shouldOpen
+                            withAnimation(.snappy(duration: 0.22)) { offset = shouldOpen ? -revealWidth : 0 }
+                        }
+                )
+                // 展开后内容层不接收点击，避免滑动位移后命中区错位把「删除」拦走。
+                .allowsHitTesting(!opened)
+
+            // 展开时的覆盖层：左侧透明区点按收起，右侧露出删除按钮。
+            if opened {
+                HStack(spacing: 0) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { close() }
+                        .gesture(
+                            DragGesture(minimumDistance: 12)
+                                .onEnded { value in
+                                    if value.translation.width > 24 { close() }
+                                }
+                        )
+                    Color.clear.frame(width: revealWidth)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    private func close() {
+        opened = false
+        withAnimation(.snappy(duration: 0.22)) { offset = 0 }
     }
 }

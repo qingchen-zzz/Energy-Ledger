@@ -22,6 +22,8 @@ struct FollowUpPlanItem: Codable, Identifiable, Equatable {
     var isBuiltin: Bool
     var createdAt: Date
     var updatedAt: Date
+    /// true = 正在跟进（显示在页面上方「正在跟进」，右上角按钮为「关闭」）；nil/false = 为你推荐（下方，按钮为「开启」）。
+    var isActive: Bool? = nil
     // MARK: 通知规则（AI 可通过 update_plan / set_reminder 修改；Optional 保证旧 JSON 兼容）
     /// true = 每笔匹配的支出都发本地通知（如「每次饮食花销都提醒」）。
     var notifyEachMatched: Bool?

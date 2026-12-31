@@ -24,44 +24,25 @@ struct RootView: View {
     }
 
     var body: some View {
-        // 原生 TabView：iOS 26 自动采用系统 Liquid Glass 底栏，
-        // 自带正确命中测试、安全区与滚动行为，不再使用悬浮覆盖层。
-        // 仅保留首页 / 预算 / 跟进三个分页，底栏只显示系统图标，不显示文字。
-        // 账单按日期整合在首页，统计整合在首页「本月支出」卡片弹出的收支构成页。
-        TabView(selection: $selection) {
-            DashboardView(settings: settings, onOpenBudget: { selection = RootTab.budget.rawValue })
-                .safeAreaInset(edge: .bottom) {
-                    // 提问入口全局可见：首页/预算页底部显示（tab bar 上方），
-                    // 发送后递交并切到「帮你跟进」；跟进页自带完整输入条，不重复显示。
-                    globalAdvisorBar
-                }
-                .tabItem {
-                    Image(systemName: RootTab.home.icon)
-                        .accessibilityLabel(RootTab.home.title)
-                }
-                .tag(RootTab.home.rawValue)
+        // TabView 负责分页与页面状态保持，但隐藏系统的大图标液态玻璃底栏，
+        // 底部统一换成自定义的小型扁平三图标分页栏 + 全局液态玻璃提问条。
+        VStack(spacing: 0) {
+            TabView(selection: $selection) {
+                DashboardView(settings: settings, onOpenBudget: { selection = RootTab.budget.rawValue })
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(RootTab.home.rawValue)
 
-            BudgetView()
-                .safeAreaInset(edge: .bottom) {
-                    globalAdvisorBar
-                }
-                .tabItem {
-                    Image(systemName: RootTab.budget.icon)
-                        .accessibilityLabel(RootTab.budget.title)
-                }
-                .tag(RootTab.budget.rawValue)
+                BudgetView()
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(RootTab.budget.rawValue)
 
-            AIAdvisorView(chat: chat)
-                .safeAreaInset(edge: .bottom) {
-                    // 跟进页同样显示提问条：提问后在当前页弹出聊天浮层回复。
-                    globalAdvisorBar
-                }
-                .tabItem {
-                    Image(systemName: RootTab.advisor.icon)
-                        .accessibilityLabel(RootTab.advisor.title)
-                }
-                .tag(RootTab.advisor.rawValue)
+                AIAdvisorView(chat: chat)
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(RootTab.advisor.rawValue)
+            }
+            bottomChrome
         }
+        .background(AppTheme.appBackground.ignoresSafeArea())
         .tint(AppTheme.energyBlue)
         .preferredColorScheme(preferredScheme)
         .overlay {
@@ -164,56 +145,35 @@ struct RootView: View {
         }
     }
 
-    /// 全局提问条：液态玻璃胶囊输入区（iOS 26 原生 glassEffect，低版本 Material 兼容）。
-    /// 提问后在当前页直接弹出液态玻璃聊天浮层回复，不跳页。
-    private var globalAdvisorBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                chat.open()
-            } label: {
-                Image(systemName: "plus.circle")
-                    .font(.title2)
-                    .foregroundStyle(AppTheme.secondaryText)
-            }
-            .accessibilityLabel("打开 AI 对话窗口")
-            HStack(spacing: 6) {
-                TextField("想让 Energy 帮你做什么？", text: $chat.draft)
-                    .font(.subheadline)
-                    .submitLabel(.send)
-                    .onSubmit(submitAdvisorQuestion)
-                Button {
-                    if chat.voice.isRecording {
-                        chat.voice.stop()
-                    } else {
-                        chat.voice.start()
+    /// 底部区域：全局液态玻璃提问条（＋ / 输入框 / 语音，回车发送）+ 小型扁平三图标分页栏。
+    private var bottomChrome: some View {
+        VStack(spacing: 6) {
+            AdvisorComposer(chat: chat)
+                .padding(.horizontal, AppTheme.pagePadding)
+
+            HStack(spacing: 26) {
+                ForEach(RootTab.allCases) { tab in
+                    Button {
+                        selection = tab.rawValue
+                    } label: {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(selection == tab.rawValue ? AppTheme.energyBlue : AppTheme.secondaryText)
+                            .frame(width: 42, height: 32)
+                            .contentShape(Rectangle())
                     }
-                } label: {
-                    Image(systemName: chat.voice.isRecording ? "mic.fill" : "mic")
-                        .foregroundStyle(chat.voice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(selection == tab.rawValue ? .isSelected : [])
                 }
-                .accessibilityLabel(chat.voice.isRecording ? "停止语音输入" : "语音输入")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .glassSurface(cornerRadius: 20)
-
-            Button {
-                submitAdvisorQuestion()
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.busy ? AppTheme.secondaryText : AppTheme.energyBlue)
-            }
-            .disabled(chat.busy || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("发送提问")
+            .padding(.horizontal, 14)
+            .padding(.vertical, 3)
+            .glassSurface(cornerRadius: 19)
+            .padding(.bottom, 2)
         }
-        .padding(.horizontal, AppTheme.pagePadding)
-        .padding(.vertical, 10)
-    }
-
-    /// 提交全局提问：就地弹出聊天浮层并交给控制器调用 AI。
-    private func submitAdvisorQuestion() {
-        chat.submit(chat.draft, context: context)
+        .padding(.top, 4)
+        .background(AppTheme.appBackground.opacity(0.94).ignoresSafeArea(edges: .bottom))
     }
 }
 
