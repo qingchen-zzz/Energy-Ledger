@@ -37,8 +37,10 @@ struct EnergyAppShortcuts: AppShortcutsProvider {
     }
 }
 
-/// 轻点背面两下：接收「截屏」动作输出，本地 OCR 入账并在灵动岛显示进度与结果。
-struct EnergyBackTapDoubleIntent: AppIntent {
+/// 轻点背面两下：接收「截屏」动作输出，本地 OCR 入账，并在真正的系统灵动岛（Live Activity）显示进度与结果。
+/// 采用 LiveActivityIntent：快捷指令在后台运行该 Intent 时，ActivityKit 允许其启动/更新实时活动，
+/// 因此 App 不在前台也会在灵动岛弹出卡片（island 只会对前台 App 自身的活动做抑制）。
+struct EnergyBackTapDoubleIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Energy 记账 · 双击背面截屏记账"
     static let description = IntentDescription("背面轻点两下触发：本地识别付款截图并自动入账，灵动岛同步显示状态。")
     static let openAppWhenRun = false
@@ -47,9 +49,9 @@ struct EnergyBackTapDoubleIntent: AppIntent {
     @Parameter(title: "付款截图", description: "由快捷指令的“截屏”动作输出传入")
     var screenshot: IntentFile?
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult {
         await BackTapCaptureService.handle(count: 2, screenshotData: screenshot?.data)
-        return .result(dialog: IntentDialog("已完成背面双击记账识别"))
+        return .result()
     }
 }
 
@@ -60,8 +62,8 @@ struct EnergyBackTapTripleIntent: AppIntent {
     static let openAppWhenRun = true
     static let isDiscoverable = true
 
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult {
         await BackTapCaptureService.handle(count: 3)
-        return .result(dialog: IntentDialog("已打开相册记账"))
+        return .result()
     }
 }

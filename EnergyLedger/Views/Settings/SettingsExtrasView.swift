@@ -312,10 +312,14 @@ struct BackTapSettingsView: View {
             }
 
             Section("灵动岛显示") {
-                Text(BackTapLiveActivity.isSupported
-                     ? "已开启：触发背面轻点后，灵动岛实时显示「识别中 → 已入账金额与商户」，锁屏与待机同样可见。"
-                     : "灵动岛实时活动当前未授权；请在系统设置中允许本 App 的实时活动。")
-                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(BackTapLiveActivity.isSupported
+                         ? "已开启系统实时活动（ActivityKit）：背面轻点后，真正的灵动岛会显示 App 图标 + 圆环进度；长按展开为结果卡片（女仆形象 + 文案 + 时间 +「关闭 / 修改」按钮），锁屏同样可见。"
+                         : "灵动岛实时活动当前未授权；请在系统设置中允许本 App 的实时活动。")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Text("提示：iOS 在 App 处于前台时会抑制本 App 自己的实时活动在灵动岛重复展示。背面轻点在桌面或其他 App 上触发，灵动岛会正常弹出；在 App 内点下方测试按钮只展示入账结果。")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
             }
 
             Section {
@@ -339,6 +343,7 @@ struct BackTapSettingsView: View {
             } footer: {
                 Text("模拟测试使用内置真实账单截图走完整本地 OCR 入账链路，与真机背面双击效果一致。")
             }
+
         }
         .navigationTitle("背面轻点与灵动岛")
     }

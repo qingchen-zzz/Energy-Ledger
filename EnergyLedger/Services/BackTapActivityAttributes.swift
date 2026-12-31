@@ -1,22 +1,28 @@
 import Foundation
 import ActivityKit
 
-/// 灵动岛 / 锁屏实时活动：背面轻点触发的截屏识别与记账状态。
+/// 真实系统灵动岛 / 锁屏实时活动（ActivityKit Live Activity）的数据模型。
 /// 该模型同时被主 App 与 EnergyLedgerWidget 扩展编译，因此只依赖 Foundation 与 ActivityKit。
 struct BackTapActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        /// recognizing / saved / review / failed
+        /// recognizing / saved / review / duplicate / ignored / failed / album
         var phase: String
+        /// 灵动岛展开态与锁屏卡片的主文案（如「¥12.90 · 花小小新疆炒米粉」）。
         var title: String
-        var detail: String
+        /// 次文案（时间戳「2027.01.01 01:08」或补充说明）。
+        var subtitle: String
+        /// 紧凑态里用于无障碍播报的金额文本。
         var amountText: String
+        /// 紧凑态右侧圆环进度 0...1。
+        var progress: Double
     }
 
+    /// 触发来源：双击背面 · 截屏记账 / 三击背面 · 相册记账
     var trigger: String
     var startedAt: Date
 }
 
-/// 灵动岛实时活动统一调度（主 App 侧调用）。
+/// 实时活动统一调度（主 App 侧调用）。
 enum BackTapLiveActivity {
     static var isSupported: Bool {
         if #available(iOS 16.2, *) {
@@ -27,16 +33,26 @@ enum BackTapLiveActivity {
 
     @discardableResult
     @available(iOS 16.2, *)
-    static func start(trigger: String, title: String, detail: String) -> Activity<BackTapActivityAttributes>? {
+    static func start(trigger: String,
+                      phase: String,
+                      title: String,
+                      subtitle: String,
+                      amountText: String,
+                      progress: Double) -> Activity<BackTapActivityAttributes>? {
         guard isSupported else { return nil }
+        // 先结束旧的同类型活动，避免灵动岛里堆叠多个卡片。
+        for old in Activity<BackTapActivityAttributes>.activities {
+            Task { await old.end(nil, dismissalPolicy: .immediate) }
+        }
         let attributes = BackTapActivityAttributes(trigger: trigger, startedAt: Date())
         let state = BackTapActivityAttributes.ContentState(
-            phase: "recognizing",
+            phase: phase,
             title: title,
-            detail: detail,
-            amountText: "识别中"
+            subtitle: subtitle,
+            amountText: amountText,
+            progress: progress
         )
-        let content = ActivityContent(state: state, staleDate: nil)
+        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: 100)
         do {
             let activity: Activity<BackTapActivityAttributes>
             if #available(iOS 18.0, *) {
@@ -61,25 +77,31 @@ enum BackTapLiveActivity {
 
     @available(iOS 16.2, *)
     static func update(_ activity: Activity<BackTapActivityAttributes>?,
-                       phase: String, title: String, detail: String, amountText: String) {
+                       phase: String,
+                       title: String,
+                       subtitle: String,
+                       amountText: String,
+                       progress: Double) {
         guard let activity else { return }
         let state = BackTapActivityAttributes.ContentState(
             phase: phase,
             title: title,
-            detail: detail,
-            amountText: amountText
+            subtitle: subtitle,
+            amountText: amountText,
+            progress: progress
         )
+        let content = ActivityContent(state: state, staleDate: nil, relevanceScore: 100)
         Task {
-            await activity.update(using: state)
+            await activity.update(content)
         }
     }
 
+    /// 立即结束实时活动（灵动岛随即收起，锁屏卡片也一并移除）。
     @available(iOS 16.2, *)
-    static func end(_ activity: Activity<BackTapActivityAttributes>?, delay: TimeInterval = 4) {
+    static func end(_ activity: Activity<BackTapActivityAttributes>?) {
         guard let activity else { return }
         Task {
-            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
-            await activity.end(dismissalPolicy: .after(Date().addingTimeInterval(1)))
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
 }
