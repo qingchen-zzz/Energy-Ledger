@@ -13,6 +13,8 @@ struct RootView: View {
     @State private var didHandleTestBackTap = false
     /// AI 对话统一收在浮层控制器里：首页 / 预算页提问条、跟进页卡片共用同一份对话。
     @StateObject private var chat = AdvisorChatController()
+    /// 底部选中态的液态玻璃胶囊在三个图标之间滑动。
+    @Namespace private var tabNamespace
     @AppStorage(AppConfiguration.DefaultsKey.appearance) private var appearance = "system"
 
     private var preferredScheme: ColorScheme? {
@@ -29,17 +31,16 @@ struct RootView: View {
         VStack(spacing: 0) {
             TabView(selection: $selection) {
                 DashboardView(settings: settings, onOpenBudget: { selection = RootTab.budget.rawValue })
-                    .toolbar(.hidden, for: .tabBar)
                     .tag(RootTab.home.rawValue)
 
                 BudgetView()
-                    .toolbar(.hidden, for: .tabBar)
                     .tag(RootTab.budget.rawValue)
 
                 AIAdvisorView(chat: chat)
-                    .toolbar(.hidden, for: .tabBar)
                     .tag(RootTab.advisor.rawValue)
             }
+            // 分页式 TabView：左右拖动即可切换页面，底部玻璃指示器跟着滑到对应位置。
+            .tabViewStyle(.page(indexDisplayMode: .never))
             bottomChrome
         }
         .background(AppTheme.appBackground.ignoresSafeArea())
@@ -151,25 +152,36 @@ struct RootView: View {
             AdvisorComposer(chat: chat)
                 .padding(.horizontal, AppTheme.pagePadding)
 
-            HStack(spacing: 26) {
+            // 只有选中的那一个图标有液态玻璃胶囊，切页/拖动时胶囊滑到对应位置，不再把三个图标关在同一个玻璃里。
+            HStack(spacing: 14) {
                 ForEach(RootTab.allCases) { tab in
                     Button {
-                        selection = tab.rawValue
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                            selection = tab.rawValue
+                        }
                     } label: {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 19, weight: .medium))
-                            .foregroundStyle(selection == tab.rawValue ? AppTheme.energyBlue : AppTheme.secondaryText)
-                            .frame(width: 42, height: 32)
-                            .contentShape(Rectangle())
+                        ZStack {
+                            if selection == tab.rawValue {
+                                Capsule()
+                                    .fill(Color.clear)
+                                    .frame(width: 46, height: 30)
+                                    .glassSurface(cornerRadius: 15)
+                                    .matchedGeometryEffect(id: "tabGlass", in: tabNamespace)
+                            }
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 18, weight: .medium))
+                                .foregroundStyle(selection == tab.rawValue ? AppTheme.energyBlue : AppTheme.secondaryText)
+                        }
+                        .frame(width: 46, height: 32)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(tab.title)
                     .accessibilityAddTraits(selection == tab.rawValue ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 3)
-            .glassSurface(cornerRadius: 19)
+            // 拖动分页或代码切换 selection 时，玻璃胶囊平滑滑到新位置。
+            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: selection)
             .padding(.bottom, 2)
         }
         .padding(.top, 4)

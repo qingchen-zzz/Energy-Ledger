@@ -76,9 +76,14 @@ struct DashboardView: View {
         Button { showMonthlyStatistics = true } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center) {
-                    Text("本月支出")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(AppTheme.secondaryText)
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(AppTheme.energyBlue)
+                            .frame(width: 3, height: 15)
+                        Text("月支出")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
                     Spacer()
                     // 原先右上角的「本月结余 ›」换成 7 日消费趋势的圆滑波浪折线。
                     waveTrendChart
@@ -91,9 +96,9 @@ struct DashboardView: View {
                     .minimumScaleFactor(0.65)
                     .lineLimit(1)
                 HStack(spacing: 10) {
-                    miniMetric(title: "本月收入", value: MoneyFormatter.string(vm.monthIncome), color: AppTheme.incomeGreen)
-                    miniMetric(title: "本月结余", value: MoneyFormatter.string(vm.monthBalance), color: vm.monthBalance >= 0 ? AppTheme.primaryText : AppTheme.expenseRed)
-                    miniMetric(title: "今日支出", value: MoneyFormatter.string(vm.todayExpense), color: AppTheme.primaryText)
+                    miniMetric(title: "月收入", value: MoneyFormatter.string(vm.monthIncome), accent: AppTheme.incomeGreen)
+                    miniMetric(title: "月结余", value: MoneyFormatter.string(vm.monthBalance), accent: .orange)
+                    miniMetric(title: "今日支出", value: MoneyFormatter.string(vm.todayExpense), accent: .purple)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,19 +109,25 @@ struct DashboardView: View {
         .accessibilityLabel("本月支出 \(MoneyFormatter.string(vm.monthExpense))，轻点查看收支分类构成")
     }
 
-    private func miniMetric(title: String, value: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(AppTheme.secondaryText)
-            Text(value)
-                .font(.system(.footnote, design: .rounded).weight(.semibold))
-                .foregroundStyle(color)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
+    /// 指标：左侧彩色竖杠区分项，数值字体颜色统一为主文字色。
+    private func miniMetric(title: String, value: String, accent: Color) -> some View {
+        HStack(alignment: .center, spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(accent)
+                .frame(width: 3, height: 28)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.secondaryText)
+                Text(value)
+                    .font(.system(.footnote, design: .rounded).weight(.semibold))
+                    .foregroundStyle(AppTheme.primaryText)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -160,11 +171,12 @@ struct DashboardView: View {
             .interpolationMethod(.catmullRom)
             .foregroundStyle(
                 LinearGradient(
-                    colors: [AppTheme.energyBlue.opacity(0.30), AppTheme.energyBlue.opacity(0.02)],
+                    colors: [AppTheme.energyBlue.opacity(0.38), AppTheme.energyBlue.opacity(0.03)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
             )
+            .shadow(color: AppTheme.energyBlue.opacity(0.25), radius: 4, x: 0, y: 2)
             LineMark(
                 x: .value("日期", item.offset),
                 y: .value("支出", item.element.expense)
@@ -172,6 +184,15 @@ struct DashboardView: View {
             .interpolationMethod(.catmullRom)
             .foregroundStyle(AppTheme.energyBlue)
             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            .shadow(color: AppTheme.energyBlue.opacity(0.65), radius: 3, x: 0, y: 1)
+            // 粒子：每个数据点上一颗带光晕的小亮点。
+            PointMark(
+                x: .value("日期", item.offset),
+                y: .value("支出", item.element.expense)
+            )
+            .symbolSize(15)
+            .foregroundStyle(.white)
+            .shadow(color: AppTheme.energyBlue.opacity(0.95), radius: 2.5)
         }
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)

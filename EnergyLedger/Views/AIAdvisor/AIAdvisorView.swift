@@ -457,8 +457,6 @@ struct AIAdvisorView: View {
         peakTimeText: nil
     )
     @State private var showSettings = false
-    /// 点「正在追踪」行打开的方案详情（统计/说明/关闭跟进）。
-    @State private var activePlanDetail: FollowUpPlanItem?
     /// 跟进方案卡片（攒钱计划/预算守护/自定义方案），AI 可通过动作协议修改。
     @State private var planItems: [FollowUpPlanItem] = FollowUpPlanStore.load()
     @State private var showCustomPlanSheet = false
@@ -487,12 +485,17 @@ struct AIAdvisorView: View {
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
 
-                // 开启 AI 省钱前显示蓝色引导卡；开启后只保留一行绿色「正在追踪 + 方案名」。
+                // 开启 AI 省钱前显示蓝色引导卡；开启后不再显示蓝色卡。
                 if !aiEnabled {
                     heroCard
                 }
+
+                // ===== 正在追踪（与「为你推荐」同级分区，下面展开完整方案卡）=====
                 if !activePlans.isEmpty {
-                    activeTrackerRow
+                    activeSectionTitle
+                    ForEach(activePlans) { item in
+                        planRow(item, active: true)
+                    }
                 }
 
                 // ===== 为你推荐 =====
@@ -587,13 +590,6 @@ struct AIAdvisorView: View {
                 }
             }
         }
-        .sheet(item: $activePlanDetail) { item in
-            NavigationStack {
-                ActivePlanDetailSheet(item: item) {
-                    togglePlan(item, toActive: false)
-                }
-            }
-        }
         .task {
             await reload()
         }
@@ -669,23 +665,19 @@ struct AIAdvisorView: View {
         }
     }
 
-    /// 绿色一行标题：正在追踪 + 正在跟进的方案名（里面什么都不放，点开看详情/关闭）。
-    private var activeTrackerRow: some View {
-        HStack(spacing: 6) {
+    /// 「正在追踪」分区标题（与「为你推荐」同一层级）：带光晕的在线小绿点。
+    private var activeSectionTitle: some View {
+        HStack(alignment: .center, spacing: 6) {
+            Circle()
+                .fill(AppTheme.incomeGreen)
+                .frame(width: 8, height: 8)
+                .shadow(color: AppTheme.incomeGreen.opacity(0.9), radius: 3)
             Text("正在追踪")
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
                 .foregroundStyle(AppTheme.incomeGreen)
-            Text(activePlans.map(\.title).joined(separator: "、"))
-                .font(.subheadline)
-                .foregroundStyle(AppTheme.primaryText)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, AppTheme.pagePadding)
-        .padding(.vertical, 2)
-        .contentShape(Rectangle())
-        .onTapGesture { activePlanDetail = activePlans.first }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("轻点查看方案详情与关闭跟进")
     }
 
     private var heroCard: some View {
@@ -1021,61 +1013,5 @@ private struct SwipeToDeleteCard<Content: View>: View {
     private func close() {
         opened = false
         withAnimation(.snappy(duration: 0.22)) { offset = 0 }
-    }
-}
-
-/// 点「正在追踪」行弹出的方案详情：说明、跟进结果与「关闭跟进」。
-private struct ActivePlanDetailSheet: View {
-    let item: FollowUpPlanItem
-    let onClose: () -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.title)
-                        .font(.headline)
-                    Text(item.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.secondaryText)
-                    if !item.detail.isEmpty {
-                        Text(item.detail)
-                            .font(.subheadline)
-                            .padding(.top, 2)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-            if let stats = item.statsText, !stats.isEmpty {
-                Section("跟进结果") {
-                    Text(stats)
-                        .font(.subheadline)
-                    if let date = item.statsUpdatedAt {
-                        Text("更新于 \(date.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.caption2)
-                            .foregroundStyle(AppTheme.secondaryText)
-                    }
-                }
-            }
-            Section {
-                Button(role: .destructive) {
-                    onClose()
-                    dismiss()
-                } label: {
-                    Text("关闭跟进")
-                        .frame(maxWidth: .infinity)
-                }
-            } footer: {
-                Text("关闭后该方案会回到「为你推荐」，可随时重新开启。")
-            }
-        }
-        .navigationTitle("方案详情")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("完成") { dismiss() }
-            }
-        }
     }
 }
