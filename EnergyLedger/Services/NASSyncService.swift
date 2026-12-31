@@ -349,7 +349,7 @@ enum NASSyncService {
 
     // MARK: - WebDAV 操作
 
-    private static func normalizedDirectoryURL(_ raw: String) -> URL? {
+    fileprivate static func normalizedDirectoryURL(_ raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               var components = URLComponents(string: trimmed),
