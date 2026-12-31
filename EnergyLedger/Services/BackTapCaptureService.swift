@@ -39,13 +39,17 @@ enum BackTapCaptureService {
         let data: Data?
         if let screenshotData {
             data = screenshotData
+        } else if let inbox = consumeSimulatorScreenshot() {
+            // 模拟器演示：桥接脚本先把「当前模拟器屏幕」截图放进 App Documents，
+            // 双击时读进来走真实 OCR，等价于真机上「截屏 → 传给本动作」的输入。
+            data = inbox
         } else {
             // 真机快捷指令会把「截屏」输出传进来；无图片时使用内置真实账单截图演示完整 OCR 链路。
             data = UIImage(named: "BackTapSampleReceipt")?.pngData()
         }
         guard let imageData = data else {
             update(act, phase: "failed", title: "没有可识别的截图", subtitle: stamp, amountText: "未完成", progress: 0)
-            scheduleEnd(act, after: 14)
+            scheduleEnd(act, after: Self.resultHoldSeconds)
             return
         }
 
@@ -79,11 +83,11 @@ enum BackTapCaptureService {
             NotificationCenter.default.post(name: Self.toastNotification, object: outcome.summary)
             NotificationCenter.postLedgerDidChange()
             sendNotification(title: "Energy 记账", body: outcome.summary)
-            // 结果卡片保留 20 秒，用户可点灵动岛上的「关闭」或「修改」。
-            scheduleEnd(act, after: 20)
+            // 结果卡片只保留几秒，读完即自动收起；期间可点灵动岛上的「关闭」或「修改」。
+            scheduleEnd(act, after: Self.resultHoldSeconds)
         } catch {
             update(act, phase: "failed", title: "未识别到可记账内容，本次未新增记录", subtitle: stamp, amountText: "未入账", progress: 0)
-            scheduleEnd(act, after: 14)
+            scheduleEnd(act, after: Self.resultHoldSeconds)
         }
     }
 
@@ -104,7 +108,26 @@ enum BackTapCaptureService {
         sendNotification(title: "Energy 记账", body: "三击背面已触发，请选择账单截图")
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         update(act, phase: "review", title: "等待选择账单截图 · 选好后自动入账", subtitle: stamp, amountText: "相册", progress: 0.7)
-        scheduleEnd(act, after: 20)
+        scheduleEnd(act, after: 6)
+    }
+
+    /// 结果卡片在灵动岛/锁屏上的停留时长（秒）。结束后立即收起，不长期占用灵动岛。
+    private static let resultHoldSeconds: TimeInterval = 4
+
+    /// 模拟器演示专用：读取桥接脚本截下的「当前屏幕」图片并立刻删除，避免下次误用旧图。
+    /// 真机编译不会包含这段逻辑，真机始终使用快捷指令传入的真实截屏。
+    private static func consumeSimulatorScreenshot() -> Data? {
+        #if targetEnvironment(simulator)
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let url = documents.appendingPathComponent("sim_backtap_input.png")
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        try? FileManager.default.removeItem(at: url)
+        return data
+        #else
+        return nil
+        #endif
     }
 
     private static func timestamp(_ date: Date) -> String {

@@ -12,7 +12,9 @@ struct EnergyLedgerWidget: WidgetBundle {
 /// 背面轻点记账的系统灵动岛 / 锁屏实时活动。
 /// 样式参照主流自动记账 App：
 /// - 紧凑态：左侧 App 图标 + 右侧圆环进度；
-/// - 展开态：左侧 Q 版女仆店员形象 + 右侧结果文案与时间戳 + 底部「关闭 / 修改」胶囊按钮；
+/// - 展开态：女仆形象与大号结果文案并排贴紧（整块放在底部区域，避免系统按传感器开孔把文字推到最右边），
+///   下方为「关闭 / 修改」胶囊按钮；
+/// - 识别失败 / 重复账单 / 未识别：形象换成震惊表情（IslandMascotOops）；
 /// - 锁屏：同款深色卡片。
 struct BackTapLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
@@ -24,38 +26,33 @@ struct BackTapLiveActivityWidget: Widget {
             let state = context.state
             let tint = IslandStyle.ringTint(for: state.phase)
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Image("IslandMascot")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 68, height: 68)
-                        .padding(.leading, 6)
-                        .padding(.top, 2)
-                        .accessibilityHidden(true)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(state.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(state.subtitle)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.white.opacity(0.55))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 2)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, 4)
-                }
                 DynamicIslandExpandedRegion(.bottom) {
-                    IslandActionButtons()
-                        .padding(.horizontal, 6)
-                        .padding(.top, 8)
-                        .padding(.bottom, 2)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .center, spacing: 8) {
+                            Image(IslandStyle.mascotName(for: state.phase))
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 58, height: 58)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(state.title)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(state.subtitle)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(Color.white.opacity(0.55))
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        IslandActionButtons()
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 8)
                 }
             } compactLeading: {
                 IslandIcon()
@@ -76,8 +73,17 @@ enum IslandStyle {
     static func ringTint(for phase: String) -> Color {
         switch phase {
         case "saved": return Color(red: 0.30, green: 0.85, blue: 0.56)
-        case "ignored", "failed": return Color.white.opacity(0.45)
+        case "review": return Color(red: 1.0, green: 0.72, blue: 0.30)
+        case "duplicate", "ignored", "failed": return Color.white.opacity(0.45)
         default: return accent
+        }
+    }
+
+    /// 失败 / 重复 / 未识别时使用震惊表情，其余状态使用抱金币的女仆形象。
+    static func mascotName(for phase: String) -> String {
+        switch phase {
+        case "duplicate", "ignored", "failed": return "IslandMascotOops"
+        default: return "IslandMascot"
         }
     }
 }
@@ -126,18 +132,18 @@ private struct IslandActionButtons: View {
         HStack(spacing: 10) {
             Button(intent: DismissBackTapActivityIntent()) {
                 Text("关闭")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .frame(maxWidth: .infinity, minHeight: 40)
                     .background(Color.white.opacity(0.16), in: Capsule())
             }
             .buttonStyle(.plain)
 
             Button(intent: EditBackTapActivityIntent()) {
                 Text("修改")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .frame(maxWidth: .infinity, minHeight: 40)
                     .background(IslandStyle.accent, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -152,10 +158,10 @@ private struct BackTapLockScreenCard: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Image("IslandMascot")
+                Image(IslandStyle.mascotName(for: state.phase))
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 52, height: 52)
+                    .frame(width: 56, height: 56)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(state.title)
