@@ -24,7 +24,9 @@ enum BackTapCaptureService {
     }
 
     /// 双击背面：截屏 → 本地 OCR → 自动入账，系统灵动岛实时显示识别与入账结果。
-    static func handleDoubleTap(screenshotData: Data? = nil) async {
+    /// 返回给快捷指令「识别付款截图」对话框展示的结果摘要。
+    @discardableResult
+    static func handleDoubleTap(screenshotData: Data? = nil) async -> String {
         let trigger = "双击背面 · 截屏记账"
         let startedAt = Date()
         let stamp = timestamp(startedAt)
@@ -51,7 +53,9 @@ enum BackTapCaptureService {
         guard let imageData = data else {
             update(act, phase: "failed", title: "未收到截图 · 请检查快捷指令里截屏参数是否已连接", subtitle: stamp, amountText: "未完成", progress: 0)
             scheduleEnd(act, after: Self.resultHoldSeconds)
-            return
+            // 灵动岛可能被其他 App 的实时活动占用而看不到，用系统通知兜底提示结果。
+            sendNotification(title: "Energy 记账", body: "未收到截图，请检查快捷指令里「截取屏幕」的输出是否接到「付款截图」参数。")
+            return "未收到截图，请在快捷指令里把「截取屏幕」的输出接到本动作的「付款截图」参数。"
         }
 
         do {
@@ -96,9 +100,12 @@ enum BackTapCaptureService {
             // 失败/重复等状态仍为短停留。期间也可点「关闭」立即收起。
             let hold: TimeInterval = (phase == "saved" || phase == "review") ? Self.successHoldSeconds : Self.resultHoldSeconds
             scheduleEnd(act, after: hold)
+            return outcome.summary
         } catch {
             update(act, phase: "failed", title: "未识别到可记账内容，本次未新增记录", subtitle: stamp, amountText: "未入账", progress: 0)
             scheduleEnd(act, after: Self.resultHoldSeconds)
+            sendNotification(title: "Energy 记账", body: "识别失败，未自动入账：\(error.localizedDescription)")
+            return "识别失败，未自动入账：\(error.localizedDescription)"
         }
     }
 

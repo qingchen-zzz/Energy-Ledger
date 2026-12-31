@@ -61,11 +61,15 @@ struct AIAdvisorConfiguration: Equatable {
         return components.url
     }
 
-    var canCall: Bool {
-        isEnabled
-            && chatCompletionsURL != nil
+    /// 三要素齐全（与是否启用无关）：设置页据此判断「测试连接」可点、允许打开启用开关。
+    var isConfigured: Bool {
+        chatCompletionsURL != nil
             && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canCall: Bool {
+        isEnabled && isConfigured
     }
 }
 

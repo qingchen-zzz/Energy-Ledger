@@ -331,8 +331,13 @@ def run_checks(root):
             app_group_hits.append(rel)
     check("no App Groups dependency (free-signing compatible)", not app_group_hits, str(app_group_hits))
     check("no standalone App Intents extension target", "app-intents-extension" not in pbx)
+    # 两个截图 Intent 统一走 BackTapCaptureService.handleDoubleTap，共享 ModelContainer 的断言看服务层
+    _intent_src = swift.get(f"{APP}/Intents/EnergyScreenshotImportIntent.swift", "")
+    _backtap_src = swift.get(f"{APP}/Services/BackTapCaptureService.swift", "")
     check("App Intent uses shared ModelContainer",
-          "PersistenceController.shared" in swift.get(f"{APP}/Intents/EnergyScreenshotImportIntent.swift", ""))
+          "PersistenceController.shared" in _backtap_src
+          and ("BackTapCaptureService.handleDoubleTap" in _intent_src
+               or "PersistenceController.shared" in _intent_src))
     # 测试夹具清单
     manifest = os.path.join(root, "Tests", "Fixtures", "manifest.json")
     check("OCR fixture manifest present", os.path.exists(manifest))

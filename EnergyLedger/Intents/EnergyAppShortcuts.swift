@@ -6,16 +6,8 @@ import AppIntents
 /// 选择对应的快捷指令（快捷指令内容：截屏 → 本 App 的「双击背面 · 截屏记账」）。
 /// App 不直接监听背板手势，遵循 iOS 系统隐私与辅助功能规范。
 struct EnergyAppShortcuts: AppShortcutsProvider {
+    /// 快捷指令动作只暴露一个「双击背面 · 截屏记账」；其余 Intent 保留编译以兼容已建好的快捷指令，但不再对外展示。
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: EnergyScreenshotImportIntent(),
-            phrases: [
-                "用 \(.applicationName) 识别截图",
-                "用 \(.applicationName) 自动记账"
-            ],
-            shortTitle: "识别付款截图",
-            systemImageName: "doc.text.viewfinder"
-        )
         AppShortcut(
             intent: EnergyBackTapDoubleIntent(),
             phrases: [
@@ -24,15 +16,6 @@ struct EnergyAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "双击背面 · 截屏记账",
             systemImageName: "hand.tap"
-        )
-        AppShortcut(
-            intent: EnergyBackTapTripleIntent(),
-            phrases: [
-                "用 \(.applicationName) 三击背面拍照记账",
-                "用 \(.applicationName) 三击背面记账"
-            ],
-            shortTitle: "三击背面 · 相册记账",
-            systemImageName: "camera"
         )
     }
 }
@@ -46,21 +29,24 @@ struct EnergyBackTapDoubleIntent: LiveActivityIntent {
     static let openAppWhenRun = false
     static let isDiscoverable = true
 
-    @Parameter(title: "付款截图", description: "由快捷指令的“截屏”动作输出传入")
+    @Parameter(title: "付款截图", description: "由快捷指令的“截屏”动作输出传入；接在「截取屏幕」之后会自动连上一步输出",
+               supportedTypeIdentifiers: ["public.image"],
+               inputConnectionBehavior: .connectToPreviousIntentResult)
     var screenshot: IntentFile?
 
     func perform() async throws -> some IntentResult {
-        await BackTapCaptureService.handle(count: 2, screenshotData: screenshot?.data)
+        await BackTapCaptureService.handleDoubleTap(screenshotData: screenshot?.data)
         return .result()
     }
 }
 
 /// 轻点背面三下：打开相册/拍照识别账单，灵动岛显示等待状态。
+/// 不再暴露给快捷指令列表（只保留「双击背面 · 截屏记账」），保留实现以兼容例外场景。
 struct EnergyBackTapTripleIntent: AppIntent {
     static let title: LocalizedStringResource = "Energy 记账 · 三击背面相册记账"
     static let description = IntentDescription("背面轻点三下触发：打开相册选择账单截图并本地识别入账。")
     static let openAppWhenRun = true
-    static let isDiscoverable = true
+    static let isDiscoverable = false
 
     func perform() async throws -> some IntentResult {
         await BackTapCaptureService.handle(count: 3)

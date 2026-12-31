@@ -14,7 +14,7 @@ struct AIAdvisorSettingsView: View {
                 Toggle("启用 AI 省钱跟进", isOn: Binding(
                     get: { isEnabled },
                     set: { newValue in
-                        if newValue && !currentConfiguration().canCall {
+                        if newValue && !currentConfiguration().isConfigured {
                             message = "请先填写接口地址、模型与 API Key 并保存，再开启。"
                             return
                         }
@@ -38,7 +38,7 @@ struct AIAdvisorSettingsView: View {
                 SecureField("API Key（本机钥匙串保存）", text: $apiKey)
                 Button("保存配置") { save() }
                 Button(testing ? "测试连接中…" : "测试连接") { testConnection() }
-                    .disabled(testing || !currentConfiguration().canCall)
+                    .disabled(testing || !currentConfiguration().isConfigured)
                 if let message {
                     Text(message)
                         .font(.caption)
@@ -97,11 +97,13 @@ struct AIAdvisorSettingsView: View {
     }
 
     private func testConnection() {
-        let config = currentConfiguration()
-        guard config.canCall else {
-            message = "请先保存完整配置。"
+        var config = currentConfiguration()
+        guard config.isConfigured else {
+            message = "请先填写接口地址、模型与 API Key。"
             return
         }
+        // 测试连接不要求先打开启用开关；服务层按 canCall（含 isEnabled）校验，这里临时置为已启用。
+        config.isEnabled = true
         testing = true
         message = nil
         let digest = SpendingDigest(

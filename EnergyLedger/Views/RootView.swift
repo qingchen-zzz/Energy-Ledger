@@ -85,6 +85,11 @@ struct RootView: View {
             TransactionEditorView(transaction: tx, categories: CategoryRepository.fetchAll(in: context))
         }
         .onOpenURL { url in
+            if url.host == "open" {
+                // 点灵动岛 / 锁屏实时活动卡片：只回到首页查看账单，不触发识别。
+                selection = RootTab.home.rawValue
+                return
+            }
             guard url.host == "backtap" else { return }
             let count = Int(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "count" })?.value ?? "") ?? 2
             selection = RootTab.home.rawValue

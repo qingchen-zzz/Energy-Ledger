@@ -35,9 +35,12 @@ struct AutoSetupView: View {
                 .padding(.vertical, 6)
             }
 
-            Section("第一步：创建自动记账快捷指令") {
-                Text("App 安装后，系统会自动在「快捷指令」中登记「识别付款截图」动作（无需额外安装）。但 iOS 不开放由 App 代建/代装含「截屏」动作的组合快捷指令，因此只需手动创建一次：命名为「Energy 记账 - 双击背板自动记账」，添加 ① 截屏 ② Energy 记账 · 识别付款截图，把「截屏」输出连到「付款截图」参数。")
+            Section("第一步：创建自动记账快捷指令（只需两步）") {
+                Text("App 安装后，系统会自动在「快捷指令」中登记「双击背面 · 截屏记账」动作（无需额外安装）。新建快捷指令后添加：① 「截取屏幕」 ② 「Energy 记账 · 双击背面截屏记账」——第二个动作的「付款截图」参数会自动接上一步的截图输出，不用手动连。若没自动接上，长按该参数选「截取屏幕」的结果即可。")
                     .font(.subheadline)
+                Text("只需这一条快捷指令：识别入账后会在灵动岛显示大肥鱼图标、进度以及「关闭 / 修改」按钮；灵动岛被其他实时活动占用时会发系统通知兜底。iOS 不开放由 App 替用户创建含「截取屏幕」系统动作的快捷指令，所以这一步只能手动做一次。")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
                 ShortcutsLink()
                 Button("打开快捷指令 App") {
                     if let url = URL(string: "shortcuts://") {

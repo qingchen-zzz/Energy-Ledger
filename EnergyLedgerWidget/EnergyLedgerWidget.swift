@@ -61,7 +61,9 @@ struct BackTapLiveActivityWidget: Widget {
             } minimal: {
                 IslandRing(progress: state.progress, tint: tint)
             }
-            .widgetURL(URL(string: "energyledger://backtap?count=2"))
+            // 点灵动岛/锁屏卡片只打开 App 首页查看账单，不再带 backtap 参数，
+            // 否则会被当成一次没有截图的双击记账，误报「未收到截图」。
+            .widgetURL(URL(string: "energyledger://open"))
             .keylineTint(IslandStyle.accent)
         }
     }
