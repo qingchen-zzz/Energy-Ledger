@@ -2,10 +2,21 @@ name: UI Gallery (iOS 26 Simulator, all tabs)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macOS runner / iOS Simulator version'
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+        default: macos-26
 
 jobs:
   ui-gallery:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    env:
+      SIM_DEVICE: ${{ inputs.runner == 'macos-15' && 'iPhone 16 Pro' || 'iPhone 17 Pro Max' }}
+      SIM_OS: ${{ inputs.runner == 'macos-15' && '18' || '26' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -22,8 +33,8 @@ jobs:
         run: |
           set -uo pipefail
           for i in $(seq 1 12); do
-            if xcrun simctl list devices available 2>/dev/null | grep -q "iPhone 17 Pro Max"; then
-              echo "INFO iPhone 17 Pro Max simulator visible on attempt $i"
+            if xcrun simctl list devices available 2>/dev/null | grep -q "$SIM_DEVICE"; then
+              echo "INFO $SIM_DEVICE simulator visible on attempt $i"
               exit 0
             fi
             echo "INFO attempt $i: simulator list not ready"
@@ -37,7 +48,7 @@ jobs:
         run: |
           xcodebuild -project EnergyLedger.xcodeproj -scheme EnergyLedger \
             -configuration Debug -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' \
+            -destination "platform=iOS Simulator,name=$SIM_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             build 2>&1 | tee "$RUNNER_TEMP/app_build.log"
@@ -50,24 +61,31 @@ jobs:
           mkdir -p gallery
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/EnergyLedger.app"
           UDID=$(python3 - <<'PY'
-          import json, subprocess
+          import json, os, subprocess
           data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          device, major = os.environ["SIM_DEVICE"], os.environ["SIM_OS"]
+          fallback = None
           for runtime, devices in data["devices"].items():
-              if "iOS" not in runtime or "26" not in runtime:
+              if "iOS" not in runtime or major not in runtime:
                   continue
               for d in devices:
-                  if d["name"] == "iPhone 17 Pro Max":
-                      print(d["udid"])
-                      raise SystemExit
+                  if d["name"] == device:
+                      fallback = fallback or d["udid"]
+                      if d.get("state") == "Booted":
+                          print(d["udid"])
+                          raise SystemExit
+          if fallback:
+              print(fallback)
           PY
           )
           test -n "$UDID"
           echo "INFO target simulator $UDID"
 
-          python3 - "$UDID" "$APP" <<'PY'
+          python3 - "$UDID" "$APP" "$SIM_DEVICE" "$SIM_OS" <<'PY'
           import os, subprocess, sys, time
 
-          udid, app = sys.argv[1], sys.argv[2]
+          udid, app, device, major = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+          print(f"INFO target {device} / iOS {major}", flush=True)
           BUNDLE = "com.energyledger.app"
 
           def run(args, timeout=120):
