@@ -9,10 +9,15 @@ struct StatisticsView: View {
         case income = "收入"
     }
 
+    /// 由首页「本月支出」卡片弹出时显示「完成」按钮；保留完整统计能力（周期、趋势、构成、日历）。
+    var presentedAsSheet = false
+
     @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var vm = StatisticsViewModel()
     @State private var showDrilldown = false
     @State private var trendMetric: TrendMetric = .expense
+    @State private var compositionDirection: CompositionDirection = .expense
 
     var body: some View {
         NavigationStack {
@@ -21,9 +26,10 @@ struct StatisticsView: View {
                     periodPicker
                     periodNavigator
                     if vm.period == .custom { customRangePicker }
-                    summaryGrid
-                    trendCard
+                    balanceRow
                     categoryCard
+                    trendCard
+                    summaryGrid
                     merchantCard
                     calendarCard
                 }
@@ -31,7 +37,14 @@ struct StatisticsView: View {
                 .padding(.bottom, 30)
             }
             .background(AppTheme.appBackground.ignoresSafeArea())
-            .navigationTitle("统计")
+            .navigationTitle(presentedAsSheet ? "收支统计" : "统计")
+            .toolbar {
+                if presentedAsSheet {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { dismiss() }.fontWeight(.semibold)
+                    }
+                }
+            }
             .onAppear { vm.bind(context) }
             .onChange(of: vm.period) { _, _ in vm.refresh() }
             .onChange(of: vm.anchorDate) { _, _ in vm.refresh() }
@@ -142,6 +155,33 @@ struct StatisticsView: View {
         .font(.caption)
         .padding(12)
         .glassSurface(cornerRadius: AppTheme.compactRadius)
+    }
+
+    /// 顶部分类构成摘要：支出 / 收入 / 结余三列，与下方圆环、列表使用同一统计周期。
+    private var balanceRow: some View {
+        let s = vm.summary
+        return HStack(spacing: 0) {
+            balanceCell("支出", MoneyFormatter.string(s?.totalExpense ?? 0), AppTheme.energyBlue)
+            Rectangle().fill(AppTheme.separator.opacity(0.6)).frame(width: 1, height: 34)
+            balanceCell("收入", MoneyFormatter.string(s?.totalIncome ?? 0), .orange)
+            Rectangle().fill(AppTheme.separator.opacity(0.6)).frame(width: 1, height: 34)
+            balanceCell("结余", MoneyFormatter.string(s?.net ?? 0), (s?.net ?? 0) >= 0 ? AppTheme.incomeGreen : AppTheme.expenseRed)
+        }
+        .padding(.vertical, 14)
+        .glassSurface()
+    }
+
+    private func balanceCell(_ title: String, _ value: String, _ color: Color) -> some View {
+        VStack(spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            Text(value)
+                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .foregroundStyle(color)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var summaryGrid: some View {
@@ -369,68 +409,76 @@ struct StatisticsView: View {
         showDrilldown = true
     }
 
+    /// 分类构成：圆环 + 扇区引线百分比 + 分类明细（金额、笔数、占比进度条），
+    /// 支持「支出 / 收入」一键切换，轻点扇区或列表行查看该分类账单。
     private var categoryCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let shares = compositionDirection == .expense ? vm.shares : vm.incomeShares
+        let total = compositionDirection == .expense ? (vm.summary?.totalExpense ?? 0) : (vm.summary?.totalIncome ?? 0)
+        let centerTitle = compositionDirection == .expense ? "本月支出" : "本月收入"
+        return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("消费类别占比").font(.headline).foregroundStyle(AppTheme.primaryText)
+                Text("\(compositionDirection.rawValue)分类构成")
+                    .font(.headline).foregroundStyle(AppTheme.primaryText)
                 Spacer()
-                if !vm.shares.isEmpty {
-                    Text("轻点分类查看账单").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                Picker("分类构成方向", selection: $compositionDirection) {
+                    ForEach(CompositionDirection.allCases) { Text($0.rawValue).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 124)
+                .accessibilityLabel("分类构成方向")
             }
-            if vm.shares.isEmpty {
-                EmptyStateView(icon: "chart.pie", title: "暂无分类数据", subtitle: "产生支出后会按分类汇总")
+            if shares.isEmpty {
+                EmptyStateView(icon: "chart.pie", title: "暂无分类数据", subtitle: "产生\(compositionDirection.rawValue)后会按分类汇总")
             } else {
-                HStack(spacing: 14) {
-                    CategoryDonutChart(
-                        shares: vm.shares,
-                        centerTitle: "总支出",
-                        centerValue: MoneyFormatter.string(vm.summary?.totalExpense ?? 0)
-                    ) { share in
-                        vm.selectCategory(share)
-                        showDrilldown = true
-                    }
-                    .frame(width: 158, height: 158)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("分类数").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                        Text("\(vm.shares.count)").font(.title3.weight(.semibold)).foregroundStyle(AppTheme.primaryText)
-                        if let top = vm.shares.first {
-                            Text("最高：\(top.name)").font(.caption).foregroundStyle(AppTheme.primaryText).lineLimit(1)
-                            Text(String(format: "占比 %.1f%%", top.ratio * 100)).font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                        }
-                        Text("单击圆环扇区或下方分类").font(.caption2).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                CategoryDonutChart(
+                    shares: shares,
+                    centerTitle: centerTitle,
+                    centerValue: MoneyFormatter.string(total),
+                    showsCallouts: true
+                ) { share in
+                    vm.selectCategory(share, direction: compositionDirection)
+                    showDrilldown = true
                 }
-                ForEach(vm.shares.prefix(10)) { share in
+                .frame(height: 268)
+
+                ForEach(shares.prefix(12)) { share in
                     Button {
-                        vm.selectCategory(share)
+                        vm.selectCategory(share, direction: compositionDirection)
                         showDrilldown = true
                     } label: {
-                        VStack(spacing: 5) {
-                            HStack {
-                                Circle().fill(AppTheme.color(hex: share.color)).frame(width: 10, height: 10)
-                                Image(systemName: share.icon).font(.caption).foregroundStyle(AppTheme.energyBlue)
-                                Text(share.name).font(.subheadline).foregroundStyle(AppTheme.primaryText)
-                                Spacer()
-                                Text(MoneyFormatter.string(share.amount))
-                                    .font(.subheadline.weight(.medium)).foregroundStyle(AppTheme.primaryText).monospacedDigit()
-                                Text(String(format: "%.1f%%", share.ratio * 100))
-                                    .font(.caption2).foregroundStyle(AppTheme.secondaryText).monospacedDigit()
-                                    .frame(width: 44, alignment: .trailing)
+                        VStack(spacing: 6) {
+                            HStack(spacing: 8) {
+                                Image(systemName: share.icon)
+                                    .font(.subheadline)
+                                    .frame(width: 30, height: 30)
+                                    .background(AppTheme.color(hex: share.color).opacity(0.18), in: Circle())
+                                    .foregroundStyle(AppTheme.color(hex: share.color))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    HStack(spacing: 5) {
+                                        Text(share.name).font(.subheadline).foregroundStyle(AppTheme.primaryText).lineLimit(1)
+                                        Text(String(format: "%.2f%%", share.ratio * 100))
+                                            .font(.caption2).foregroundStyle(AppTheme.secondaryText).monospacedDigit()
+                                    }
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(AppTheme.separator.opacity(0.55))
+                                            Capsule().fill(AppTheme.energyBlue)
+                                                .frame(width: max(4, geo.size.width * min(1, share.ratio)))
+                                        }
+                                    }
+                                    .frame(height: 5)
+                                }
+                                Spacer(minLength: 4)
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(MoneyFormatter.string(share.amount))
+                                        .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.primaryText).monospacedDigit()
+                                    Text("\(share.count)笔")
+                                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                }
                                 Image(systemName: "chevron.right")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(AppTheme.secondaryText)
                             }
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(AppTheme.separator.opacity(0.5))
-                                    Capsule().fill(AppTheme.energyBlue)
-                                        .frame(width: max(4, geo.size.width * min(1, share.ratio)))
-                                }
-                            }
-                            .frame(height: 5)
                         }
                         .contentShape(Rectangle())
                     }
@@ -525,6 +573,7 @@ private struct CategoryDonutChart: View {
     let shares: [CategoryShare]
     let centerTitle: String
     let centerValue: String
+    var showsCallouts: Bool = false
     let onSelect: (CategoryShare) -> Void
     @State private var selectedID: UUID?
 
@@ -533,12 +582,24 @@ private struct CategoryDonutChart: View {
         return total > 0 ? total : 1
     }
 
+    /// 每个扇区中线角度（从 12 点方向顺时针），用于外部引线标签。
+    private var callouts: [(CategoryShare, Double)] {
+        var angle = -Double.pi / 2
+        var result: [(CategoryShare, Double)] = []
+        for share in shares {
+            let sweep = max(0, share.ratio) / totalRatio * 2 * Double.pi
+            result.append((share, angle + sweep / 2))
+            angle += sweep
+        }
+        return Array(result.prefix(6))
+    }
+
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-            let outer = max(24, side / 2 - 6)
-            let inner = outer * 0.58
+            let outer = max(24, side / 2 - (showsCallouts ? 56 : 6))
+            let inner = outer * (showsCallouts ? 0.66 : 0.58)
             ZStack {
                 Canvas { context, size in
                     let c = CGPoint(x: size.width / 2, y: size.height / 2)
@@ -559,6 +620,14 @@ private struct CategoryDonutChart: View {
                         divider.addLine(to: CGPoint(x: c.x + cos(start) * outer, y: c.y + sin(start) * outer))
                         context.stroke(divider, with: .color(.white.opacity(0.45)), lineWidth: 1)
                         start += sweep
+                    }
+                    if showsCallouts {
+                        for (_, mid) in callouts {
+                            var line = Path()
+                            line.move(to: CGPoint(x: c.x + cos(mid) * (outer + 2), y: c.y + sin(mid) * (outer + 2)))
+                            line.addLine(to: CGPoint(x: c.x + cos(mid) * (outer + 18), y: c.y + sin(mid) * (outer + 18)))
+                            context.stroke(line, with: .color(AppTheme.secondaryText.opacity(0.45)), lineWidth: 0.8)
+                        }
                     }
                 }
                 .contentShape(Circle())
@@ -583,6 +652,24 @@ private struct CategoryDonutChart: View {
                             }
                         }
                 )
+                if showsCallouts {
+                    ForEach(Array(callouts.enumerated()), id: \.element.0.id) { _, item in
+                        let (share, mid) = item
+                        let rightSide = cos(mid) >= -0.05
+                        VStack(alignment: rightSide ? .leading : .trailing, spacing: 1) {
+                            Text(share.name).font(.system(size: 9, weight: .medium)).lineLimit(1)
+                            Text(String(format: "%.2f%%", share.ratio * 100))
+                                .font(.system(size: 8)).monospacedDigit()
+                        }
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .frame(width: 68, alignment: rightSide ? .leading : .trailing)
+                        .position(
+                            x: center.x + cos(mid) * (outer + 46),
+                            y: center.y + sin(mid) * (outer + 34)
+                        )
+                        .allowsHitTesting(false)
+                    }
+                }
                 VStack(spacing: 2) {
                     Text(centerTitle).font(.system(size: 10, weight: .medium)).foregroundStyle(AppTheme.secondaryText)
                     Text(centerValue)

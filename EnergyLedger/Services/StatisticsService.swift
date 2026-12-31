@@ -63,6 +63,7 @@ struct CategoryShare: Identifiable {
     let color: String
     let amount: Decimal
     let ratio: Double
+    var count: Int = 0
 }
 
 struct StatisticsSummary {
@@ -97,7 +98,7 @@ enum StatisticsService {
     static func summarize(transactions: [Transaction], categories: [Category], in range: ClosedRange<Date>, calendar: Calendar = .current) -> StatisticsSummary {
         let finance = FinanceCalculationService.summary(transactions: transactions, categories: categories, in: range, calendar: calendar)
         let shares = finance.categoryStats.map {
-            CategoryShare(id: $0.id, name: $0.name, icon: $0.icon, color: $0.color, amount: $0.amount, ratio: $0.ratio)
+            CategoryShare(id: $0.id, name: $0.name, icon: $0.icon, color: $0.color, amount: $0.amount, ratio: $0.ratio, count: $0.count)
         }
         return StatisticsSummary(
             totalExpense: finance.totalExpense,
@@ -117,8 +118,31 @@ enum StatisticsService {
     static func summarizeShares(transactions: [Transaction], categories: [Category], in range: ClosedRange<Date>, calendar: Calendar = .current) -> [CategoryShare] {
         let finance = FinanceCalculationService.summary(transactions: transactions, categories: categories, in: range, calendar: calendar)
         return finance.categoryStats.map {
-            CategoryShare(id: $0.id, name: $0.name, icon: $0.icon, color: $0.color, amount: $0.amount, ratio: $0.ratio)
+            CategoryShare(id: $0.id, name: $0.name, icon: $0.icon, color: $0.color, amount: $0.amount, ratio: $0.ratio, count: $0.count)
         }
+    }
+
+    /// 收入分类构成：只统计有效收入交易，按分类汇总金额与占比。
+    static func summarizeIncomeShares(transactions: [Transaction], categories: [Category], in range: ClosedRange<Date>, calendar: Calendar = .current) -> [CategoryShare] {
+        let filtered = transactions.filter { isCounted($0) && range.contains($0.transactionDate) && $0.type == .income }
+        let categoryMap = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0) })
+        var amounts: [UUID: Decimal] = [:]
+        var counts: [UUID: Int] = [:]
+        var total: Decimal = 0
+        for tx in filtered {
+            total += tx.amount
+            if let cid = tx.categoryID {
+                amounts[cid, default: 0] += tx.amount
+                counts[cid, default: 0] += 1
+            }
+        }
+        return amounts.compactMap { cid, amount -> CategoryShare? in
+            guard amount > 0, let category = categoryMap[cid] else { return nil }
+            return CategoryShare(
+                id: cid, name: category.name, icon: category.icon, color: category.color,
+                amount: amount, ratio: FinanceCalculationService.ratio(amount, over: total), count: counts[cid] ?? 0
+            )
+        }.sorted { $0.amount > $1.amount }
     }
 
     // MARK: - 统计区间（自然日/自然周/自然月/自然年）

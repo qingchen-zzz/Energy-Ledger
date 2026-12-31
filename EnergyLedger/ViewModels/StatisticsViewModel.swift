@@ -2,6 +2,12 @@ import Foundation
 import SwiftData
 import SwiftUI
 
+enum CompositionDirection: String, CaseIterable, Identifiable {
+    case expense = "支出"
+    case income = "收入"
+    var id: String { rawValue }
+}
+
 struct DailySpendCell: Identifiable {
     let id: String
     let date: Date?
@@ -20,6 +26,7 @@ final class StatisticsViewModel: ObservableObject {
     @Published var points: [ChartPoint] = []
     @Published var summary: StatisticsSummary?
     @Published var shares: [CategoryShare] = []
+    @Published var incomeShares: [CategoryShare] = []
     @Published var categories: [Category] = []
     @Published var calendarCells: [DailySpendCell] = []
     @Published var drilldownTransactions: [Transaction] = []
@@ -84,6 +91,7 @@ final class StatisticsViewModel: ObservableObject {
         )
         summary = StatisticsService.summarize(transactions: allTransactions, categories: categories, in: range, calendar: calendar)
         shares = StatisticsService.summarizeShares(transactions: allTransactions, categories: categories, in: range, calendar: calendar)
+        incomeShares = StatisticsService.summarizeIncomeShares(transactions: allTransactions, categories: categories, in: range, calendar: calendar)
         calendarCells = buildCalendarCells(anchor: anchorDate, calendar: calendar)
     }
 
@@ -167,10 +175,21 @@ final class StatisticsViewModel: ObservableObject {
 
     /// 单击分类饼图/分类行：显示当前周期内该分类账单（含关联退款）。
     func selectCategory(_ share: CategoryShare) {
+        selectCategory(share, direction: .expense)
+    }
+
+    /// 按支出/收入方向查看当前周期内该分类的账单明细。
+    func selectCategory(_ share: CategoryShare, direction: CompositionDirection) {
         let valid = allTransactions.filter {
             $0.hasAmount && $0.status != .failed && $0.status != .pending && currentRange.contains($0.transactionDate)
         }
-        let direct = valid.filter { $0.categoryID == share.id }
+        let direct = valid.filter { tx in
+            guard tx.categoryID == share.id else { return false }
+            switch direction {
+            case .expense: return tx.type != .income
+            case .income: return tx.type == .income
+            }
+        }
         let relatedExpenseIDs = Set(direct.filter { $0.type == .expense }.map(\.id))
         let linkedRefunds = valid.filter { tx in
             guard tx.type == .refund, let related = tx.relatedTransactionID else { return false }

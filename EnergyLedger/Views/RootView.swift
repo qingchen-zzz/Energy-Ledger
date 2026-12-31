@@ -20,25 +20,28 @@ struct RootView: View {
     var body: some View {
         // 原生 TabView：iOS 26 自动采用系统 Liquid Glass 底栏，
         // 自带正确命中测试、安全区与滚动行为，不再使用悬浮覆盖层。
+        // 仅保留首页 / 预算 / 跟进三个分页，底栏只显示系统图标，不显示文字。
+        // 账单按日期整合在首页，统计整合在首页「本月支出」卡片弹出的收支构成页。
         TabView(selection: $selection) {
             DashboardView(settings: settings, onOpenBudget: { selection = RootTab.budget.rawValue })
-                .tabItem { Label(RootTab.home.title, systemImage: RootTab.home.icon) }
+                .tabItem {
+                    Image(systemName: RootTab.home.icon)
+                        .accessibilityLabel(RootTab.home.title)
+                }
                 .tag(RootTab.home.rawValue)
 
-            TransactionsView()
-                .tabItem { Label(RootTab.bills.title, systemImage: RootTab.bills.icon) }
-                .tag(RootTab.bills.rawValue)
-
-            StatisticsView()
-                .tabItem { Label(RootTab.statistics.title, systemImage: RootTab.statistics.icon) }
-                .tag(RootTab.statistics.rawValue)
-
             BudgetView()
-                .tabItem { Label(RootTab.budget.title, systemImage: RootTab.budget.icon) }
+                .tabItem {
+                    Image(systemName: RootTab.budget.icon)
+                        .accessibilityLabel(RootTab.budget.title)
+                }
                 .tag(RootTab.budget.rawValue)
 
             AIAdvisorView()
-                .tabItem { Label(RootTab.advisor.title, systemImage: RootTab.advisor.icon) }
+                .tabItem {
+                    Image(systemName: RootTab.advisor.icon)
+                        .accessibilityLabel(RootTab.advisor.title)
+                }
                 .tag(RootTab.advisor.rawValue)
         }
         .tint(AppTheme.energyBlue)
@@ -62,7 +65,7 @@ struct RootView: View {
             }
         }
         .onAppear {
-            // 仅模拟器 UI 截图自动化使用：ENERGYLEDGER_UITEST_TAB=0..4 指定初始 Tab，正常启动不生效。
+            // 仅模拟器 UI 截图自动化使用：ENERGYLEDGER_UITEST_TAB=0..2 指定初始 Tab，正常启动不生效。
             if let raw = ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_TAB"],
                let index = Int(raw), let tab = RootTab(rawValue: index) {
                 selection = tab.rawValue
@@ -84,17 +87,13 @@ struct RootView: View {
 
 private enum RootTab: Int, CaseIterable, Identifiable {
     case home = 0
-    case bills = 1
-    case statistics = 2
-    case budget = 3
-    case advisor = 4
+    case budget = 1
+    case advisor = 2
 
     var id: Int { rawValue }
     var title: String {
         switch self {
         case .home: return "首页"
-        case .bills: return "账单"
-        case .statistics: return "统计"
         case .budget: return "预算"
         case .advisor: return "跟进"
         }
@@ -102,8 +101,6 @@ private enum RootTab: Int, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: return "house"
-        case .bills: return "list.bullet.rectangle"
-        case .statistics: return "chart.bar.xaxis"
         case .budget: return "gauge.with.dots.needle.50percent"
         case .advisor: return "target"
         }
