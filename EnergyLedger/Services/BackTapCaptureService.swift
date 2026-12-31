@@ -59,6 +59,14 @@ enum BackTapCaptureService {
             CategoryRepository.ensureDefaults(in: context)
             let outcome = try await TransactionService.process(imageData: imageData, context: context)
             let amount = outcome.transaction.map { MoneyFormatter.string($0.amount) } ?? "—"
+            // 识别成功时把消费类型带进灵动岛：金额 + 商户为主文案，类型 + 时间为次文案，
+            // 保留 15 秒，用户看得清、来得及点「修改」决定要不要改。
+            let categoryText: String
+            if let tx = outcome.transaction, let categoryID = tx.categoryID {
+                categoryText = CategoryRepository.fetchAll(in: context).first { $0.id == categoryID }?.name ?? ""
+            } else {
+                categoryText = ""
+            }
             let phase: String
             let title: String
             let progress: Double
@@ -80,12 +88,14 @@ enum BackTapCaptureService {
                 title = "未识别到可记账内容，本次未新增记录"
                 progress = 0.0
             }
-            update(act, phase: phase, title: title, subtitle: stamp, amountText: amount, progress: progress)
+            update(act, phase: phase, title: title, subtitle: stamp, categoryText: categoryText, amountText: amount, progress: progress)
             NotificationCenter.default.post(name: Self.toastNotification, object: outcome.summary)
             NotificationCenter.postLedgerDidChange()
             sendNotification(title: "Energy 记账", body: outcome.summary)
-            // 结果卡片只保留几秒，读完即自动收起；期间可点灵动岛上的「关闭」或「修改」。
-            scheduleEnd(act, after: Self.resultHoldSeconds)
+            // 识别成功（已入账/待补充）保留 15 秒：展示金额与类型，期间可点「修改」改错；
+            // 失败/重复等状态仍为短停留。期间也可点「关闭」立即收起。
+            let hold: TimeInterval = (phase == "saved" || phase == "review") ? Self.successHoldSeconds : Self.resultHoldSeconds
+            scheduleEnd(act, after: hold)
         } catch {
             update(act, phase: "failed", title: "未识别到可记账内容，本次未新增记录", subtitle: stamp, amountText: "未入账", progress: 0)
             scheduleEnd(act, after: Self.resultHoldSeconds)
@@ -112,8 +122,10 @@ enum BackTapCaptureService {
         scheduleEnd(act, after: 6)
     }
 
-    /// 结果卡片在灵动岛/锁屏上的停留时长（秒）。结束后立即收起，不长期占用灵动岛。
+    /// 失败 / 重复 / 未识别等结果的停留时长（秒），短停留不长期占用灵动岛。
     private static let resultHoldSeconds: TimeInterval = 4
+    /// 识别成功（已入账 / 待补充）的停留时长：展示金额与类型，给用户时间确认并点「修改」。
+    private static let successHoldSeconds: TimeInterval = 15
 
     /// 模拟器演示专用：读取桥接脚本截下的「当前屏幕」图片并立刻删除，避免下次误用旧图。
     /// 真机编译不会包含这段逻辑，真机始终使用快捷指令传入的真实截屏。
@@ -139,6 +151,7 @@ enum BackTapCaptureService {
     }
 
     private static func startActivity(trigger: String, phase: String, title: String, subtitle: String,
+                                      categoryText: String = "",
                                       amountText: String, progress: Double) -> Activity<BackTapActivityAttributes>? {
         guard #available(iOS 16.2, *) else { return nil }
         activity = BackTapLiveActivity.start(
@@ -146,6 +159,7 @@ enum BackTapCaptureService {
             phase: phase,
             title: title,
             subtitle: subtitle,
+            categoryText: categoryText,
             amountText: amountText,
             progress: progress
         )
@@ -153,9 +167,11 @@ enum BackTapCaptureService {
     }
 
     private static func update(_ act: Activity<BackTapActivityAttributes>?,
-                               phase: String, title: String, subtitle: String, amountText: String, progress: Double) {
+                               phase: String, title: String, subtitle: String,
+                               categoryText: String = "",
+                               amountText: String, progress: Double) {
         guard #available(iOS 16.2, *) else { return }
-        BackTapLiveActivity.update(act, phase: phase, title: title, subtitle: subtitle, amountText: amountText, progress: progress)
+        BackTapLiveActivity.update(act, phase: phase, title: title, subtitle: subtitle, categoryText: categoryText, amountText: amountText, progress: progress)
     }
 
     /// 结果卡片需要在灵动岛里停留一段时间（结束中的活动会被系统立刻移出灵动岛，

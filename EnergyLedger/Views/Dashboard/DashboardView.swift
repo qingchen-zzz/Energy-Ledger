@@ -23,7 +23,7 @@ struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     heroCard
-                    budgetCard
+                    // 本月预算只在中间「预算」页展示，首页不再重复放预算卡片。
                     reviewBanner
                     trendCard
                     HomeBillsSection()
@@ -123,86 +123,6 @@ struct DashboardView: View {
                 .foregroundStyle(AppTheme.secondaryText)
             Text(value)
                 .font(.system(.footnote, design: .rounded).weight(.semibold))
-                .foregroundStyle(color)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var budgetCard: some View {
-        Button(action: onOpenBudget) {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack {
-                    Label("本月预算", systemImage: "gauge.with.dots.needle.50percent")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppTheme.primaryText)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.secondaryText)
-                }
-                if let budget = vm.budget, budget.hasBudget {
-                    budgetContent(budget)
-                } else {
-                    budgetEmptyContent
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .glassSurface()
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private func budgetContent(_ budget: MonthlyBudgetSnapshot) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(MoneyFormatter.string(budget.spent))
-                .font(.system(.title2, design: .rounded).weight(.bold))
-                .foregroundStyle(budget.status == .over || budget.status == .usedUp ? AppTheme.expenseRed : AppTheme.primaryText)
-            Text("/ \(MoneyFormatter.string(budget.totalBudget))")
-                .font(.subheadline)
-                .foregroundStyle(AppTheme.secondaryText)
-            Spacer()
-            Text(String(format: "%.1f%%", budget.usageRatio * 100))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AppTheme.budgetColor(budget.status))
-                .monospacedDigit()
-        }
-        BudgetProgressBar(ratio: budget.usageRatio, color: AppTheme.budgetColor(budget.status))
-        HStack(spacing: 8) {
-            budgetFact("剩余预算", MoneyFormatter.string(budget.remaining), color: budget.remaining < 0 ? AppTheme.expenseRed : AppTheme.primaryText)
-            budgetFact("每日基础", MoneyFormatter.string(budget.dailyBaseBudget), color: AppTheme.primaryText)
-            budgetFact("今日剩余", MoneyFormatter.string(budget.todayRemaining), color: budget.todayRemaining < 0 ? AppTheme.expenseRed : AppTheme.primaryText)
-        }
-        Text(budget.statusText)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(AppTheme.budgetColor(budget.status))
-    }
-
-    private var budgetEmptyContent: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "plus.circle.fill")
-                .foregroundStyle(AppTheme.energyBlue)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("设置本月预算")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.primaryText)
-                Text("自动计算每日预算、剩余可用金额与超支提醒")
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.secondaryText)
-            }
-            Spacer()
-        }
-    }
-
-    private func budgetFact(_ title: String, _ value: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            Text(value)
-                .font(.system(.caption, design: .rounded).weight(.semibold))
                 .foregroundStyle(color)
                 .monospacedDigit()
                 .lineLimit(1)

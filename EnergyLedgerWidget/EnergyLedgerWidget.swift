@@ -41,7 +41,7 @@ struct BackTapLiveActivityWidget: Widget {
                                     .lineLimit(2)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
-                                Text(state.subtitle)
+                                Text(IslandStyle.secondaryText(for: state))
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(Color.white.opacity(0.55))
                                     .lineLimit(1)
@@ -85,6 +85,13 @@ enum IslandStyle {
         case "duplicate", "ignored", "failed": return "IslandMascotOops"
         default: return "IslandMascot"
         }
+    }
+
+    /// 次行文案：识别成功时「消费类型 · 时间」，其余状态只有时间戳。
+    static func secondaryText(for state: BackTapActivityAttributes.ContentState) -> String {
+        let category = state.categoryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if category.isEmpty { return state.subtitle }
+        return "\(category) · \(state.subtitle)"
     }
 }
 
@@ -169,7 +176,7 @@ private struct BackTapLockScreenCard: View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                    Text(state.subtitle)
+                    Text(IslandStyle.secondaryText(for: state))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Color.white.opacity(0.55))
                         .lineLimit(1)

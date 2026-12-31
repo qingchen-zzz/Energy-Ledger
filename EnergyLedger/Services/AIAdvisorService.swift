@@ -119,9 +119,26 @@ enum AIAdvisorError: LocalizedError {
 
 enum AIAdvisorService {
     private static let systemPrompt = """
-    你是「Energy 记账」的省钱跟进顾问。只依据用户提供的聚合支出统计（JSON）回答，不要臆造未提供的具体交易、商户或时间。
-    用简洁、可执行的简体中文回答，金额单位为人民币（¥），语气温和，不输出 Markdown 代码块标记，不给出投资建议。
+    你是「Energy 记账」的省钱跟进顾问。只依据用户提供的账单数据（聚合统计 JSON 与 recent_transactions 明细）回答，不要臆造未提供的交易、商户或时间。
+    用简洁、可执行的简体中文回答，金额单位为人民币（¥），语气温和，不输出 Markdown 代码块标记（动作 JSON 除外），不给出投资建议。
     当用户询问具体省钱计划时，优先指出占比最高的消费类别、可压缩的金额区间与本周可落地的小目标。
+
+    ## 跟进方案卡片
+    App 的跟进页展示若干方案卡片：savings=攒钱计划，budget=预算守护，custom-* 为用户或 AI 自定义方案。
+    用户要求调整某张卡片的说明文案、新增自定义方案（例如「统计每周花了多少钱」）时，用 update_plan 动作实现；
+    按方案口径算出阶段性结果（如本周支出总额）后，用 plan_stats 动作把结果写回卡片展示。
+
+    ## 动作协议
+    回答正文之后，如需修改数据或卡片，可附加一个 json 代码块，只含一个对象：
+    {"actions": [
+      {"type": "update_plan", "id": "savings|budget|新方案id", "title": "标题", "subtitle": "副标题", "detail": "说明文案", "prompt": "点击开启时发给你的提示词", "icon": "SF Symbol 名或资产图名"},
+      {"type": "plan_stats", "plan_id": "方案id", "text": "要展示在卡片上的统计结果"},
+      {"type": "add_transactions", "transactions": [{"amount": "26.80", "type": "expense|income|refund", "merchant": "商户", "category": "分类名", "date": "2027-01-01", "time": "10:20", "remark": "备注"}]},
+      {"type": "update_transaction", "id": "明细里的 transaction_id", "amount": "15.00", "merchant": "新商户", "category": "新分类", "date": "2027-01-02"},
+      {"type": "delete_transactions", "ids": ["transaction_id1", "transaction_id2"], "reason": "删除原因，会展示给用户确认"}
+    ]}
+    规则：动作字段都是可选的（update_plan 只传要改的字段）；新增账单单次不超过 50 条；
+    删除账单永远只是申请，App 会先弹窗让用户确认，绝不静默删除；不需要修改数据时不要输出 actions。
     """
 
     static func decimalString(_ value: Decimal) -> String {
@@ -258,11 +275,46 @@ enum AIAdvisorService {
         return String(format: "%02d:00-%02d:59 消费最集中", peak.key, peak.key)
     }
 
+    /// 读取最近账单明细快照（供 AI 引用 transaction_id 做修改/删除与更细的归纳）。
+    /// 明细只含 id、日期、方向、商户、分类与金额，不含截图与 OCR 原文。
+    static func loadLedgerSnapshotJSON(context: ModelContext, limit: Int = 120) -> String {
+        var descriptor = FetchDescriptor<Transaction>(
+            sortBy: [SortDescriptor(\.transactionDate, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = limit
+        let transactions = (try? context.fetch(descriptor)) ?? []
+        let names = Dictionary(uniqueKeysWithValues: CategoryRepository.fetchAll(in: context).map { ($0.id, $0.name) })
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+
+        let items: [[String: String]] = transactions.map { tx in
+            var item: [String: String] = [
+                "transaction_id": tx.id.uuidString,
+                "date": formatter.string(from: tx.transactionDate),
+                "type": tx.type.rawValue,
+                "merchant": tx.merchant,
+                "amount": decimalString(tx.amount)
+            ]
+            if let name = tx.categoryID.flatMap({ names[$0] }) { item["category"] = name }
+            if let remark = tx.remark, !remark.isEmpty { item["remark"] = remark }
+            return item
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: items, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return "[]" }
+        return text
+    }
+
     @discardableResult
-    static func ask(_ question: String, digest: SpendingDigest, config: AIAdvisorConfiguration) async throws -> String {
+    static func ask(_ question: String, digest: SpendingDigest, config: AIAdvisorConfiguration,
+                    ledgerSnapshotJSON: String? = nil) async throws -> String {
         guard config.canCall else { throw AIAdvisorError.notConfigured }
         guard let url = config.chatCompletionsURL else { throw AIAdvisorError.invalidURL }
-        let userPrompt = "以下是用户的账单聚合统计（JSON）：\n\(digest.summaryJSON)\n\n用户问题：\(question)"
+        var userPrompt = "以下是用户的账单聚合统计（JSON）：\n\(digest.summaryJSON)"
+        if let ledgerSnapshotJSON {
+            userPrompt += "\n\n以下是用户最近账单明细（JSON，transaction_id 可用于 update_transaction / delete_transactions）：\n\(ledgerSnapshotJSON)"
+        }
+        userPrompt += "\n\n用户问题：\(question)"
         return try await requestCompletion(url: url, config: config, userPrompt: userPrompt)
     }
 
@@ -293,7 +345,7 @@ enum AIAdvisorService {
                 ["role": "user", "content": userPrompt]
             ],
             "temperature": 0.4,
-            "max_tokens": 800
+            "max_tokens": 1600
         ]
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

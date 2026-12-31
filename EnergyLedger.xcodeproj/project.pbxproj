@@ -8,6 +8,8 @@
 /* Begin PBXBuildFile section */
 		B10000020000000000000001 /* BackTapActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001; };
 		B10000020000000000000002 /* BackTapCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000002; };
+		B100000C0000000000000002 /* FollowUpPlanStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C0000000000000001; };
+		B100000C0000000000000004 /* AIAdvisorActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000C0000000000000003; };
 		B10000020000000000000003 /* EnergyLedgerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000003; };
 		B10000020000000000000004 /* BackTapActivityAttributes.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001; };
 		B100000A0000000000000002 /* BackTapActivityIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000A0000000000000001; };
@@ -166,6 +168,8 @@
 		B100000A0000000000000004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 		B10000010000000000000001 /* BackTapActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackTapActivityAttributes.swift"; sourceTree = "<group>"; };
 		B10000010000000000000002 /* BackTapCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackTapCaptureService.swift"; sourceTree = "<group>"; };
+		B100000C0000000000000001 /* FollowUpPlanStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FollowUpPlanStore.swift"; sourceTree = "<group>"; };
+		B100000C0000000000000003 /* AIAdvisorActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AIAdvisorActions.swift"; sourceTree = "<group>"; };
 		B10000010000000000000003 /* EnergyLedgerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EnergyLedgerWidget.swift"; sourceTree = "<group>"; };
 		B10000010000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
 		B10000010000000000000005 /* EnergyLedgerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "EnergyLedgerWidget.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -444,6 +448,8 @@
 				9A235DCCE431AF5AABC658C8 /* Backup */,
 				6C4F84642701A471A4EF3716 /* XLSX */,
 				06245D2639FCC29239D75F32 /* AIAdvisorService.swift */,
+				B100000C0000000000000001 /* FollowUpPlanStore.swift */,
+				B100000C0000000000000003 /* AIAdvisorActions.swift */,
 				80CC23A79F13D73B9CD17B2B /* CampusCardOCRService.swift */,
 				EDF86B953A449339F4A6BDD1 /* CategoryClassifier.swift */,
 				6C9F11B9356493B3694D1145 /* DuplicateDetector.swift */,
@@ -806,6 +812,8 @@
 				6A00D61BD58B549A02210889 /* PlanningModels.swift in Sources */,
 				76CE3D873084D579A5FADAA1 /* Transaction.swift in Sources */,
 				18E77D55B3BF4D25310667C4 /* AIAdvisorService.swift in Sources */,
+				B100000C0000000000000002 /* FollowUpPlanStore.swift in Sources */,
+				B100000C0000000000000004 /* AIAdvisorActions.swift in Sources */,
 				2DB1064684BCD3024F1748F5 /* BackupArchive.swift in Sources */,
 				47468F06B1CD5D5C1C7B2EE3 /* BackupImportFileStaging.swift in Sources */,
 				90C0B1D07C66217A38FE42FC /* BackupModels.swift in Sources */,

@@ -97,6 +97,11 @@ struct RootView: View {
             consumeBackTapEditRequest()
         }
         .onAppear {
+            advisorVoice.onFinish = { text in
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    advisorDraft = text
+                }
+            }
             // 仅模拟器 UI 截图自动化使用：ENERGYLEDGER_UITEST_TAB=0..2 指定初始 Tab，正常启动不生效。
             if let raw = ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_TAB"],
                let index = Int(raw), let tab = RootTab(rawValue: index) {
@@ -139,7 +144,7 @@ struct RootView: View {
         }
     }
 
-    /// 全局提问条：与「帮你跟进」页输入条同款样式，首页/预算页底部常驻。
+    /// 全局提问条：液态玻璃胶囊输入区（iOS 26 原生 glassEffect，低版本 Material 兼容）。
     private var globalAdvisorBar: some View {
         HStack(spacing: 8) {
             Button {
@@ -168,9 +173,8 @@ struct RootView: View {
                 .accessibilityLabel(advisorVoice.isRecording ? "停止语音输入" : "语音输入")
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(AppTheme.cardBackground, in: Capsule())
-            .overlay(Capsule().stroke(AppTheme.separator, lineWidth: 1))
+            .padding(.vertical, 6)
+            .glassSurface(cornerRadius: 20)
 
             Button {
                 submitAdvisorQuestion()
@@ -184,14 +188,6 @@ struct RootView: View {
         }
         .padding(.horizontal, AppTheme.pagePadding)
         .padding(.vertical, 10)
-        .background(AppTheme.appBackground)
-        .onAppear {
-            advisorVoice.onFinish = { text in
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    advisorDraft = text
-                }
-            }
-        }
     }
 
     /// 提交全局提问：递交并切到「帮你跟进」页，由其调用 AI 处理。

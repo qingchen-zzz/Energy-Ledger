@@ -11,6 +11,8 @@ struct BackTapActivityAttributes: ActivityAttributes {
         var title: String
         /// 次文案（时间戳「2027.01.01 01:08」或补充说明）。
         var subtitle: String
+        /// 识别出的消费类型（分类名），展示在展开态次行；空字符串表示未识别。
+        var categoryText: String
         /// 紧凑态里用于无障碍播报的金额文本。
         var amountText: String
         /// 紧凑态右侧圆环进度 0...1。
@@ -37,6 +39,7 @@ enum BackTapLiveActivity {
                       phase: String,
                       title: String,
                       subtitle: String,
+                      categoryText: String = "",
                       amountText: String,
                       progress: Double) -> Activity<BackTapActivityAttributes>? {
         guard isSupported else { return nil }
@@ -49,6 +52,7 @@ enum BackTapLiveActivity {
             phase: phase,
             title: title,
             subtitle: subtitle,
+            categoryText: categoryText,
             amountText: amountText,
             progress: progress
         )
@@ -80,6 +84,7 @@ enum BackTapLiveActivity {
                        phase: String,
                        title: String,
                        subtitle: String,
+                       categoryText: String = "",
                        amountText: String,
                        progress: Double) {
         guard let activity else { return }
@@ -87,6 +92,7 @@ enum BackTapLiveActivity {
             phase: phase,
             title: title,
             subtitle: subtitle,
+            categoryText: categoryText,
             amountText: amountText,
             progress: progress
         )

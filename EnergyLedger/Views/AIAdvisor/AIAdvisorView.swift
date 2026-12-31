@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 /// 跨页面提问递交：首页/预算页的全局提问条把问题递交给「帮你跟进」页处理。
 /// 使用静态 pendingText 保证目标 Tab 懒加载创建后仍能取到问题（通知只是唤醒信号）。
@@ -42,6 +43,14 @@ struct AIAdvisorView: View {
     @State private var errorMessage: String?
     @State private var showSettings = false
     @State private var showQuickPrompts = false
+    /// 跟进方案卡片（攒钱计划/预算守护/自定义方案），AI 可通过动作协议修改。
+    @State private var planItems: [FollowUpPlanItem] = FollowUpPlanStore.load()
+    @State private var showCustomPlanSheet = false
+    /// AI 申请删除账单时先弹确认，用户同意才执行。
+    @State private var pendingDeletion: AIActionExecutionResult?
+    @State private var customTitle = ""
+    @State private var customDetail = ""
+    @State private var customPrompt = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -67,27 +76,31 @@ struct AIAdvisorView: View {
 
                     heroCard
 
-                    Text("为你推荐")
+                    Text("跟进方案")
                         .font(.headline)
                         .foregroundStyle(AppTheme.primaryText)
                         .padding(.horizontal, AppTheme.pagePadding)
 
-                    recommendationCard(
-                        icon: "SavingsMascot",
-                        title: "攒钱计划",
-                        subtitle: "持续跟进 · 离目标更近一点",
-                        description: "跟着你的攒钱计划，提醒该存的钱、跟进实际进度；进度落后时，一起想想怎么赶上。",
-                        prompt: "我想定个计划，把钱慢慢攒起来。"
-                    )
-                    .padding(.horizontal, AppTheme.pagePadding)
+                    ForEach(planItems) { item in
+                        followUpPlanCard(item)
+                            .padding(.horizontal, AppTheme.pagePadding)
+                    }
 
-                    recommendationCard(
-                        icon: "BudgetGuardMascot",
-                        title: "预算守护",
-                        subtitle: "持续守护 · 开支更有计划",
-                        description: "跟进这个账本的预算和支出，结合剩余时间与必要开销，帮你调整花钱节奏，尽量避免超支。",
-                        prompt: "帮我控制开支，尽量别超预算。"
-                    )
+                    // 自定义方案入口：手动新增；AI 也可通过 update_plan 动作自动创建。
+                    Button {
+                        customTitle = ""
+                        customDetail = ""
+                        customPrompt = ""
+                        showCustomPlanSheet = true
+                    } label: {
+                        Label("新增自定义方案", systemImage: "plus.circle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.energyBlue)
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                     .padding(.horizontal, AppTheme.pagePadding)
 
                     if !messages.isEmpty {
@@ -142,6 +155,68 @@ struct AIAdvisorView: View {
             Button("按当前节奏月底会超预算吗？") { ask("按当前节奏月底会超预算吗？") }
             Button("取消", role: .cancel) {}
         }
+        .alert("确认删除账单", isPresented: deletionAlertBinding, presenting: pendingDeletion) { pending in
+            Button("删除 \(pending.pendingDeletion.count) 笔", role: .destructive) {
+                let deleted = AIAdvisorActionExecutor.confirmDeletion(pending, context: context)
+                messages.append(AdvisorMessage(role: .assistant, text: deleted > 0 ? "✅ 已按你的确认删除 \(deleted) 笔账单。" : "删除未生效。"))
+                Task { await refreshDigestOnly() }
+            }
+            Button("取消", role: .cancel) {
+                messages.append(AdvisorMessage(role: .assistant, text: "已取消 AI 的删除请求，未改动任何账单。"))
+            }
+        } message: { pending in
+            Text("\(pending.pendingDeletionReason ?? "AI 认为这些账单需要删除")\n共 \(pending.pendingDeletion.count) 笔，删除后无法恢复。")
+        }
+        .sheet(isPresented: $showCustomPlanSheet) {
+            NavigationStack {
+                Form {
+                    Section("方案信息") {
+                        TextField("方案名称（如：每周开销统计）", text: $customTitle)
+                        TextField("说明文案（卡片上展示）", text: $customDetail, axis: .vertical)
+                            .lineLimit(2...4)
+                    }
+                    Section("开启时发给 AI 的问题") {
+                        TextField("如：统计我每周花了多少钱", text: $customPrompt, axis: .vertical)
+                            .lineLimit(2...4)
+                    }
+                    Section {
+                        Text("保存后卡片出现在「跟进方案」里；之后也可以直接让 AI 修改或补充方案说明。")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
+                }
+                .navigationTitle("自定义方案")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { showCustomPlanSheet = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存") {
+                            let title = customTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !title.isEmpty else { return }
+                            let prompt = customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let item = FollowUpPlanItem(
+                                id: "custom-\(UUID().uuidString.prefix(8))",
+                                icon: "sparkles",
+                                title: title,
+                                subtitle: "自定义 · 持续跟进",
+                                detail: customDetail.trimmingCharacters(in: .whitespacesAndNewlines),
+                                prompt: prompt.isEmpty ? "继续跟进「\(title)」这个方案。" : prompt,
+                                statsText: nil,
+                                statsUpdatedAt: nil,
+                                isBuiltin: false,
+                                createdAt: Date(),
+                                updatedAt: Date()
+                            )
+                            planItems.append(item)
+                            FollowUpPlanStore.save(planItems)
+                            showCustomPlanSheet = false
+                        }
+                        .disabled(customTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+        }
         .onAppear {
             voice.onFinish = { text in
                 if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -184,7 +259,8 @@ struct AIAdvisorView: View {
                 Text("结合支出和预算调整开销")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.88))
-                Text(plan == nil ? "每月预计少花 ¥\(suggestedSaving)" : "每月预计少花 ¥\(plan?.estimatedMonthlySaving ?? suggestedSaving)")
+                // 未开启 AI 时显示本地固定比例估算（打星号注明）；开启后由 AI 根据历史账单计算。
+                Text(plan == nil ? "每月预计少花 ¥\(suggestedSaving) *" : "每月预计少花 ¥\(plan?.estimatedMonthlySaving ?? suggestedSaving)")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
             }
@@ -209,7 +285,9 @@ struct AIAdvisorView: View {
             }
             .disabled(busy)
 
-            Text("基于\(digest.source) \(digest.transactionCount) 笔支出聚合统计生成，参考预估，实际效果因人而异。")
+            Text(plan == nil
+                 ? "* 本地按预算/支出的固定比例估算，仅供参考；开启 AI 后由 AI 根据历史账单计算实际可省金额。"
+                 : "金额由 AI 根据\(digest.source) \(digest.transactionCount) 笔支出计算，参考预估，实际效果因人而异。")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.78))
         }
@@ -234,45 +312,81 @@ struct AIAdvisorView: View {
         return AIAdvisorService.decimalString(value)
     }
 
-    private func recommendationCard(
-        icon: String,
-        title: String,
-        subtitle: String,
-        description: String,
-        prompt: String
-    ) -> some View {
+    /// 方案图标：优先资产目录图（内置女仆形象），否则按 SF Symbol 渲染（AI 自定义方案可指定）。
+    @ViewBuilder
+    private func planIcon(_ name: String) -> some View {
+        if UIImage(named: name) != nil {
+            Image(name)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 38, height: 38)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(AppTheme.separator, lineWidth: 0.5))
+        } else {
+            Image(systemName: name.isEmpty ? "sparkles" : name)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(AppTheme.energyBlue)
+                .frame(width: 38, height: 38)
+                .background(AppTheme.energyBlueSoft, in: Circle())
+                .overlay(Circle().stroke(AppTheme.separator, lineWidth: 0.5))
+        }
+    }
+
+    /// 跟进方案卡片：说明文案与提示词均来自 FollowUpPlanStore（AI 可通过 update_plan / plan_stats 修改）。
+    @ViewBuilder
+    private func followUpPlanCard(_ item: FollowUpPlanItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(icon)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 38, height: 38)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(AppTheme.separator, lineWidth: 0.5))
+                planIcon(item.icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
+                    Text(item.title)
                         .font(.headline)
                         .foregroundStyle(AppTheme.primaryText)
-                    Text(subtitle)
+                    Text(item.subtitle)
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
-                Button("开启") { ask(prompt) }
+                Button("开启") { ask(item.prompt) }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
                     .background(AppTheme.energyBlueSoft, in: Capsule())
                     .foregroundStyle(AppTheme.energyBlue)
             }
-            Text(description)
-                .font(.subheadline)
-                .foregroundStyle(AppTheme.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
+            if !item.detail.isEmpty {
+                Text(item.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(AppTheme.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let stats = item.statsText, !stats.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chart.bar.doc.horizontal")
+                            .font(.caption)
+                        Text("跟进结果")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(AppTheme.secondaryText)
+                    Text(stats)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let date = item.statsUpdatedAt {
+                        Text("更新于 \(Self.statsFormatter.string(from: date))")
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
             Button {
-                ask(prompt)
+                ask(item.prompt)
             } label: {
-                Text(prompt)
+                Text(item.prompt)
                     .font(.caption)
                     .foregroundStyle(AppTheme.energyBlue)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -280,6 +394,17 @@ struct AIAdvisorView: View {
                     .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
+            if !item.isBuiltin {
+                Button(role: .destructive) {
+                    planItems.removeAll { $0.id == item.id }
+                    FollowUpPlanStore.save(planItems)
+                } label: {
+                    Text("删除该方案")
+                        .font(.caption2)
+                        .foregroundStyle(AppTheme.expenseRed)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(14)
         .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
@@ -288,6 +413,13 @@ struct AIAdvisorView: View {
                 .stroke(AppTheme.separator, lineWidth: 1)
         )
     }
+
+    private static let statsFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 HH:mm"
+        return f
+    }()
 
     private func messageBubble(_ message: AdvisorMessage) -> some View {
         HStack {
@@ -328,9 +460,8 @@ struct AIAdvisorView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(AppTheme.cardBackground, in: Capsule())
-            .overlay(Capsule().stroke(AppTheme.separator, lineWidth: 1))
+            .padding(.vertical, 6)
+            .glassSurface(cornerRadius: 20)
 
             Button {
                 sendQuestion()
@@ -343,7 +474,6 @@ struct AIAdvisorView: View {
         }
         .padding(.horizontal, AppTheme.pagePadding)
         .padding(.vertical, 10)
-        .background(AppTheme.appBackground)
     }
 
     private func reload() async {
@@ -394,11 +524,25 @@ struct AIAdvisorView: View {
         busy = true
         errorMessage = nil
         let currentDigest = digest
+        let snapshot = AIAdvisorService.loadLedgerSnapshotJSON(context: context)
         Task {
             do {
-                let answer = try await AIAdvisorService.ask(text, digest: currentDigest, config: config)
+                let reply = try await AIAdvisorService.ask(text, digest: currentDigest, config: config, ledgerSnapshotJSON: snapshot)
+                // 解析并执行 AI 动作（改卡片 / 批量记账 / 改账单；删除只登记，待用户确认）
+                let actions = AIAdvisorActionExecutor.parseActions(from: reply)
+                let display = Self.strippedDisplayText(reply)
                 await MainActor.run {
-                    messages.append(AdvisorMessage(role: .assistant, text: answer))
+                    messages.append(AdvisorMessage(role: .assistant, text: display))
+                    if !actions.isEmpty {
+                        let execution = AIAdvisorActionExecutor.execute(actions: actions, context: context)
+                        planItems = FollowUpPlanStore.load()
+                        if !execution.appliedNotes.isEmpty {
+                            messages.append(AdvisorMessage(role: .assistant, text: "✅ " + execution.appliedNotes.joined(separator: "；")))
+                        }
+                        if !execution.pendingDeletion.isEmpty {
+                            pendingDeletion = execution
+                        }
+                    }
                     busy = false
                 }
             } catch {
@@ -408,5 +552,29 @@ struct AIAdvisorView: View {
                 }
             }
         }
+    }
+
+    /// 从 AI 回复中剥离动作 JSON 代码块，只展示正文。
+    static func strippedDisplayText(_ reply: String) -> String {
+        var text = reply
+        if let range = text.range(of: "```json") {
+            text = String(text[..<range.lowerBound])
+        } else if let range = text.range(of: "{\"actions\"", options: .backwards) {
+            text = String(text[..<range.lowerBound])
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// AI 删除请求确认弹窗绑定。
+    private var deletionAlertBinding: Binding<Bool> {
+        Binding(
+            get: { pendingDeletion != nil },
+            set: { if !$0 { pendingDeletion = nil } }
+        )
+    }
+
+    /// 动作执行后只刷新统计，不自动重新生成省钱方案（避免额外 API 调用）。
+    private func refreshDigestOnly() async {
+        digest = await AIAdvisorService.loadDigest(context: context)
     }
 }
