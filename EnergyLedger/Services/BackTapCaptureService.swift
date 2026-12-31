@@ -51,7 +51,8 @@ enum BackTapCaptureService {
             data = nil
         }
         guard let imageData = data else {
-            update(act, phase: "failed", title: "未收到截图 · 请检查快捷指令里截屏参数是否已连接", subtitle: stamp, amountText: "未完成", progress: 0)
+            update(act, phase: "failed", title: "未收到截图 · 请检查快捷指令里截屏参数是否已连接", subtitle: stamp, amountText: "未完成", progress: 0,
+                   alert: "未收到截图，请检查快捷指令里「截取屏幕」的输出是否接到「付款截图」参数。")
             scheduleEnd(act, after: Self.resultHoldSeconds)
             // 灵动岛可能被其他 App 的实时活动占用而看不到，用系统通知兜底提示结果。
             sendNotification(title: "Energy 记账", body: "未收到截图，请检查快捷指令里「截取屏幕」的输出是否接到「付款截图」参数。")
@@ -92,7 +93,9 @@ enum BackTapCaptureService {
                 title = "未识别到可记账内容，本次未新增记录"
                 progress = 0.0
             }
-            update(act, phase: phase, title: title, subtitle: stamp, categoryText: categoryText, amountText: amount, progress: progress)
+            // 结果出来时带 alert 更新：灵动岛展开 + 横幅提示，避免只显示角落的小圆环看不到文案。
+            let alertText = categoryText.isEmpty ? title : "\(title) · \(categoryText)"
+            update(act, phase: phase, title: title, subtitle: stamp, categoryText: categoryText, amountText: amount, progress: progress, alert: alertText)
             NotificationCenter.default.post(name: Self.toastNotification, object: outcome.summary)
             NotificationCenter.postLedgerDidChange()
             sendNotification(title: "Energy 记账", body: outcome.summary)
@@ -102,7 +105,8 @@ enum BackTapCaptureService {
             scheduleEnd(act, after: hold)
             return outcome.summary
         } catch {
-            update(act, phase: "failed", title: "未识别到可记账内容，本次未新增记录", subtitle: stamp, amountText: "未入账", progress: 0)
+            update(act, phase: "failed", title: "未识别到可记账内容，本次未新增记录", subtitle: stamp, amountText: "未入账", progress: 0,
+                   alert: "未识别到可记账内容，本次未新增记录")
             scheduleEnd(act, after: Self.resultHoldSeconds)
             sendNotification(title: "Energy 记账", body: "识别失败，未自动入账：\(error.localizedDescription)")
             return "识别失败，未自动入账：\(error.localizedDescription)"
@@ -176,9 +180,10 @@ enum BackTapCaptureService {
     private static func update(_ act: Activity<BackTapActivityAttributes>?,
                                phase: String, title: String, subtitle: String,
                                categoryText: String = "",
-                               amountText: String, progress: Double) {
+                               amountText: String, progress: Double,
+                               alert: String? = nil) {
         guard #available(iOS 16.2, *) else { return }
-        BackTapLiveActivity.update(act, phase: phase, title: title, subtitle: subtitle, categoryText: categoryText, amountText: amountText, progress: progress)
+        BackTapLiveActivity.update(act, phase: phase, title: title, subtitle: subtitle, categoryText: categoryText, amountText: amountText, progress: progress, alert: alert)
     }
 
     /// 结果卡片需要在灵动岛里停留一段时间（结束中的活动会被系统立刻移出灵动岛，

@@ -1,30 +1,452 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import PhotosUI
 
-/// 跨页面提问递交：首页/预算页的全局提问条把问题递交给「帮你跟进」页处理。
-/// 使用静态 pendingText 保证目标 Tab 懒加载创建后仍能取到问题（通知只是唤醒信号）。
-enum AdvisorQuestionRequest {
-    static let notification = Notification.Name("com.energyledger.advisor.question")
-    static var pendingText: String?
-
-    static func submit(_ text: String) {
-        pendingText = text
-        NotificationCenter.default.post(name: notification, object: nil)
-    }
-}
-
-private struct AdvisorMessage: Identifiable {
+struct AdvisorMessage: Identifiable {
     enum Role { case user, assistant }
     let id = UUID()
     let role: Role
     let text: String
+    var imageData: Data? = nil
 }
 
-/// 「帮你跟进」：基于 NAS（或本机）账单聚合统计，调用用户自配的 OpenAI 兼容接口生成省钱计划并支持自由提问。
+extension Notification.Name {
+    /// AI 回复完成（跟进页据此兜底生成省钱方案）。
+    static let advisorReplyArrived = Notification.Name("com.energyledger.advisor.reply")
+    /// 跟进方案卡片被 AI 动作修改（跟进页据此重新加载卡片）。
+    static let followUpPlansChanged = Notification.Name("com.energyledger.plan.items.changed")
+}
+
+// MARK: - 对话控制器
+
+/// AI 对话控制器：对话内容、请求状态、语音输入统一收在这里。
+/// 对话只呈现在独立的液态玻璃浮层（AdvisorChatOverlay）里，不再内嵌在跟进页卡片下方。
+@MainActor
+final class AdvisorChatController: ObservableObject {
+    @Published var messages: [AdvisorMessage] = []
+    @Published var busy = false
+    @Published var errorMessage: String?
+    @Published var isPresented = false
+    @Published var draft = ""
+    @Published var pendingDeletion: AIActionExecutionResult?
+    @Published var needSettings = false
+    let voice = VoiceRecognitionService()
+
+    init() {
+        voice.onFinish = { [weak self] text in
+            guard let self else { return }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { self.draft = trimmed }
+        }
+    }
+
+    func open() {
+        guard !isPresented else { return }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { isPresented = true }
+    }
+
+    /// 点浮层外 / 在外部滑动：关掉窗口、收起键盘并取消未完成的语音。
+    func dismiss() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        if voice.isRecording { voice.cancel() }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) { isPresented = false }
+    }
+
+    /// 提问入口：提问条、快捷提问、方案卡片「开启」都走这里。
+    func submit(_ raw: String, context: ModelContext) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !busy else { return }
+        draft = ""
+        open()
+        ask(text, context: context)
+    }
+
+    func ask(_ text: String, context: ModelContext) {
+        guard !busy else { return }
+        let config = AIAdvisorConfiguration.load()
+        guard config.canCall else {
+            errorMessage = AIAdvisorError.notConfigured.localizedDescription
+            needSettings = true
+            return
+        }
+        messages.append(AdvisorMessage(role: .user, text: text))
+        busy = true
+        errorMessage = nil
+        Task {
+            let digest = await AIAdvisorService.loadDigest(context: context)
+            let snapshot = AIAdvisorService.loadLedgerSnapshotJSON(context: context)
+            do {
+                let reply = try await AIAdvisorService.ask(text, digest: digest, config: config, ledgerSnapshotJSON: snapshot)
+                applyReply(reply, context: context)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+
+    /// 发送图片：先按账单识别（识别到账单就直接入账）；不是账单则把图交给 AI 看图回答。
+    func sendImage(_ image: UIImage, context: ModelContext) {
+        guard !busy else { return }
+        guard let jpeg = image.jpegData(compressionQuality: 0.9) else {
+            errorMessage = "无法读取这张图片。"
+            return
+        }
+        open()
+        messages.append(AdvisorMessage(role: .user, text: "", imageData: Self.downscaledJPEG(image, maxDimension: 480)))
+        busy = true
+        errorMessage = nil
+        Task {
+            var outcome: ImportOutcome?
+            do {
+                CategoryRepository.ensureDefaults(in: context)
+                outcome = try await TransactionService.process(imageData: jpeg, context: context)
+            } catch {
+                outcome = nil
+            }
+            if let outcome {
+                switch outcome {
+                case .posted, .needsReview:
+                    messages.append(AdvisorMessage(role: .assistant, text: "✅ 这是一张账单，已自动入账：\(outcome.summary)"))
+                    NotificationCenter.postLedgerDidChange()
+                    NotificationCenter.default.post(name: .followUpPlansChanged, object: nil)
+                    busy = false
+                    return
+                case .duplicate:
+                    messages.append(AdvisorMessage(role: .assistant, text: "这张图看起来是账单，但\(outcome.summary)，没有重复入账。"))
+                    busy = false
+                    return
+                case .ignored:
+                    break // 没识别出账单，按普通图片交给 AI
+                }
+            }
+            let config = AIAdvisorConfiguration.load()
+            guard config.canCall else {
+                errorMessage = AIAdvisorError.notConfigured.localizedDescription
+                needSettings = true
+                busy = false
+                return
+            }
+            let digest = await AIAdvisorService.loadDigest(context: context)
+            let snapshot = AIAdvisorService.loadLedgerSnapshotJSON(context: context)
+            let question = "（我发了一张图片）请结合图片内容正常回答；如果和花钱有关，也可以结合我的账单说说。"
+            do {
+                let reply = try await AIAdvisorService.ask(question, digest: digest, config: config,
+                                                           ledgerSnapshotJSON: snapshot,
+                                                           imageJPEGData: Self.downscaledJPEG(image, maxDimension: 1024, quality: 0.72))
+                applyReply(reply, context: context)
+            } catch {
+                errorMessage = "看图回答失败：\(error.localizedDescription)"
+            }
+            busy = false
+        }
+    }
+
+    /// 执行 AI 回复里的动作协议并把正文写入对话。
+    private func applyReply(_ reply: String, context: ModelContext) {
+        let actions = AIAdvisorActionExecutor.parseActions(from: reply)
+        let display = AIAdvisorView.strippedDisplayText(reply)
+        if !display.isEmpty {
+            messages.append(AdvisorMessage(role: .assistant, text: display))
+        }
+        if !actions.isEmpty {
+            let execution = AIAdvisorActionExecutor.execute(actions: actions, context: context)
+            if !execution.appliedNotes.isEmpty {
+                messages.append(AdvisorMessage(role: .assistant, text: "✅ " + execution.appliedNotes.joined(separator: "；")))
+            }
+            if !execution.pendingDeletion.isEmpty {
+                pendingDeletion = execution
+            }
+            NotificationCenter.postLedgerDidChange()
+            NotificationCenter.default.post(name: .followUpPlansChanged, object: nil)
+        }
+        NotificationCenter.default.post(name: .advisorReplyArrived, object: nil)
+    }
+
+    func confirmPendingDeletion(context: ModelContext) {
+        guard let pending = pendingDeletion else { return }
+        pendingDeletion = nil
+        let deleted = AIAdvisorActionExecutor.confirmDeletion(pending, context: context)
+        messages.append(AdvisorMessage(role: .assistant, text: deleted > 0 ? "✅ 已按你的确认删除 \(deleted) 笔账单。" : "删除未生效。"))
+        NotificationCenter.postLedgerDidChange()
+    }
+
+    func cancelPendingDeletion() {
+        guard pendingDeletion != nil else { return }
+        pendingDeletion = nil
+        messages.append(AdvisorMessage(role: .assistant, text: "已取消 AI 的删除请求，未改动任何账单。"))
+    }
+
+    /// 缩到最长边 maxDimension 的 JPEG：聊天展示用 480，发给视觉模型用 1024，控制 token 消耗。
+    static func downscaledJPEG(_ image: UIImage, maxDimension: CGFloat, quality: CGFloat = 0.72) -> Data? {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return nil }
+        let scale = min(1, maxDimension / max(size.width, size.height))
+        if scale >= 1 { return image.jpegData(compressionQuality: quality) }
+        let target = CGSize(width: size.width * scale, height: size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        return resized.jpegData(compressionQuality: quality)
+    }
+}
+
+// MARK: - 液态玻璃聊天浮层
+
+/// 液态玻璃半透明聊天窗口：盖在任意页面上；点浮层外或在外部区域滑动即关闭（同时收起键盘与语音）。
+struct AdvisorChatOverlay: View {
+    @ObservedObject var chat: AdvisorChatController
+    @Environment(\.modelContext) private var context
+    @State private var showPhotoPicker = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showSettings = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.16)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { chat.dismiss() }
+                .gesture(
+                    DragGesture(minimumDistance: 10)
+                        .onChanged { _ in chat.dismiss() }
+                )
+                .accessibilityLabel("关闭 AI 对话")
+                .accessibilityAddTraits(.isButton)
+
+            panel
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+        .transition(.opacity)
+        .onChange(of: chat.needSettings) { _, need in
+            if need {
+                chat.needSettings = false
+                showSettings = true
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                AIAdvisorSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showSettings = false }
+                        }
+                    }
+            }
+        }
+        .alert("确认删除账单", isPresented: deletionAlertBinding, presenting: chat.pendingDeletion) { pending in
+            Button("删除 \(pending.pendingDeletion.count) 笔", role: .destructive) {
+                chat.confirmPendingDeletion(context: context)
+            }
+            Button("取消", role: .cancel) {
+                chat.cancelPendingDeletion()
+            }
+        } message: { pending in
+            Text("\(pending.pendingDeletionReason ?? "AI 认为这些账单需要删除")\n共 \(pending.pendingDeletion.count) 笔，删除后无法恢复。")
+        }
+    }
+
+    private var deletionAlertBinding: Binding<Bool> {
+        Binding(
+            get: { chat.pendingDeletion != nil },
+            set: { if !$0 { chat.pendingDeletion = nil } }
+        )
+    }
+
+    private var panel: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(AppTheme.energyBlue)
+                Text("Energy 助手")
+                    .font(.headline)
+                    .foregroundStyle(AppTheme.primaryText)
+                Spacer()
+                Button {
+                    chat.dismiss()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+                .accessibilityLabel("关闭对话")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+
+            Divider().opacity(0.5)
+
+            messagesArea
+
+            composer
+        }
+        .frame(maxHeight: 540)
+        .glassSurface(cornerRadius: 26)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            photoItem = nil
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                    chat.sendImage(image, context: context)
+                } else {
+                    chat.errorMessage = "无法读取所选图片。"
+                }
+            }
+        }
+    }
+
+    private var messagesArea: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if chat.messages.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("嗨，我是 Energy 助手")
+                                .font(.subheadline.weight(.semibold))
+                            Text("可以直接问我省钱建议；点左下角 ＋ 还能发账单图或普通图片给我看，账单会自动入账。")
+                                .font(.caption)
+                        }
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
+                    }
+                    ForEach(chat.messages) { message in
+                        bubble(message)
+                            .id(message.id)
+                    }
+                    if chat.busy {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("AI 正在根据账单思考…")
+                                .font(.caption)
+                                .foregroundStyle(AppTheme.secondaryText)
+                        }
+                    }
+                    if let voiceError = chat.voice.errorMessage {
+                        Text(voiceError)
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.expenseRed)
+                    }
+                    if let error = chat.errorMessage {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.expenseRed)
+                    }
+                    Color.clear.frame(height: 1).id("advisor-chat-bottom")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 140, maxHeight: 360)
+            .scrollDismissesKeyboard(.immediately)
+            .onChange(of: chat.messages.count) { _, _ in
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("advisor-chat-bottom", anchor: .bottom) }
+            }
+            .onChange(of: chat.busy) { _, _ in
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("advisor-chat-bottom", anchor: .bottom) }
+            }
+        }
+    }
+
+    private func bubble(_ message: AdvisorMessage) -> some View {
+        HStack(alignment: .bottom) {
+            if message.role == .user { Spacer(minLength: 48) }
+            VStack(alignment: .leading, spacing: 6) {
+                if let data = message.imageData, let image = UIImage(data: data) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 160, maxHeight: 160)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                if !message.text.isEmpty {
+                    Text(message.text)
+                        .font(.subheadline)
+                        .foregroundStyle(message.role == .user ? .white : AppTheme.primaryText)
+                        .textSelection(.enabled)
+                }
+            }
+            .padding(message.imageData == nil ? 10 : 6)
+            .background(
+                message.role == .user ? AnyShapeStyle(AppTheme.energyBlue) : AnyShapeStyle(AppTheme.cardBackground),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            if message.role == .assistant { Spacer(minLength: 48) }
+        }
+    }
+
+    private var composer: some View {
+        HStack(spacing: 8) {
+            Menu {
+                Button("这个月哪类开销最该压缩？") { chat.submit("这个月哪类开销最该压缩？", context: context) }
+                Button("帮我定一个下个月省钱目标") { chat.submit("帮我定一个下个月省钱目标", context: context) }
+                Button("按当前节奏月底会超预算吗？") { chat.submit("按当前节奏月底会超预算吗？", context: context) }
+                Divider()
+                Button {
+                    showPhotoPicker = true
+                } label: {
+                    Label("发图片给 AI（账单图自动入账）", systemImage: "photo.on.rectangle")
+                }
+            } label: {
+                Image(systemName: "plus.circle")
+                    .font(.title2)
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+            .accessibilityLabel("更多：快捷提问或发图片")
+
+            HStack(spacing: 6) {
+                TextField("问点什么…", text: $chat.draft)
+                    .font(.subheadline)
+                    .submitLabel(.send)
+                    .onSubmit { chat.submit(chat.draft, context: context) }
+                Button {
+                    if chat.voice.isRecording {
+                        chat.voice.stop()
+                    } else {
+                        chat.voice.start()
+                    }
+                } label: {
+                    Image(systemName: chat.voice.isRecording ? "mic.fill" : "mic")
+                        .foregroundStyle(chat.voice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
+                }
+                .accessibilityLabel(chat.voice.isRecording ? "停止语音输入" : "语音输入")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .glassSurface(cornerRadius: 20)
+
+            Button {
+                chat.submit(chat.draft, context: context)
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.busy
+                                     ? AppTheme.secondaryText : AppTheme.energyBlue)
+            }
+            .disabled(chat.busy || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("发送")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+}
+
+// MARK: - 「帮你跟进」页
+
+/// 「帮你跟进」：基于 NAS（或本机）账单聚合统计，调用用户自配的 OpenAI 兼容接口生成省钱计划。
+/// 方案卡片与提问入口在此页；AI 对话本身在独立的液态玻璃浮层里（AdvisorChatOverlay）。
 struct AIAdvisorView: View {
     @Environment(\.modelContext) private var context
-    @StateObject private var voice = VoiceRecognitionService()
+    @ObservedObject var chat: AdvisorChatController
 
     @State private var digest = SpendingDigest(
         source: "本机账本",
@@ -37,111 +459,84 @@ struct AIAdvisorView: View {
         peakTimeText: nil
     )
     @State private var plan: SavingsPlan?
-    @State private var messages: [AdvisorMessage] = []
-    @State private var question = ""
-    @State private var busy = false
-    @State private var errorMessage: String?
+    @State private var planBusy = false
+    @State private var planError: String?
     @State private var showSettings = false
-    @State private var showQuickPrompts = false
-    /// 对话历史 sheet：对话内容不常驻在主列表，点「查看历史」才显示。
-    @State private var showHistorySheet = false
     /// 跟进方案卡片（攒钱计划/预算守护/自定义方案），AI 可通过动作协议修改。
     @State private var planItems: [FollowUpPlanItem] = FollowUpPlanStore.load()
     @State private var showCustomPlanSheet = false
-    /// AI 申请删除账单时先弹确认，用户同意才执行。
-    @State private var pendingDeletion: AIActionExecutionResult?
     @State private var customTitle = ""
     @State private var customDetail = ""
     @State private var customPrompt = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text("帮你跟进")
-                            .font(.title2.weight(.bold))
-                            .foregroundStyle(AppTheme.primaryText)
-                        Spacer()
-                        if !messages.isEmpty {
-                            Button {
-                                showHistorySheet = true
-                            } label: {
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(AppTheme.primaryText)
-                                    .frame(width: 32, height: 32)
-                                    .background(AppTheme.cardBackground, in: Circle())
-                            }
-                            .accessibilityLabel("查看对话历史")
-                        }
-                    }
-                    .padding(.horizontal, AppTheme.pagePadding)
-
-                    heroCard
-
-                    Text("跟进方案")
-                        .font(.headline)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("帮你跟进")
+                        .font(.title2.weight(.bold))
                         .foregroundStyle(AppTheme.primaryText)
-                        .padding(.horizontal, AppTheme.pagePadding)
-                        .overlay(alignment: .trailing) {
-                            Text("长按卡片可排序")
-                                .font(.caption2)
-                                .foregroundStyle(AppTheme.secondaryText)
-                                .padding(.trailing, AppTheme.pagePadding)
-                        }
-
-                    ForEach(planItems) { item in
-                        followUpPlanCard(item)
-                            .padding(.horizontal, AppTheme.pagePadding)
-                    }
-
-                    // 自定义方案入口：手动新增；AI 也可通过 update_plan 动作自动创建。
+                    Spacer()
                     Button {
-                        customTitle = ""
-                        customDetail = ""
-                        customPrompt = ""
-                        showCustomPlanSheet = true
+                        chat.open()
                     } label: {
-                        Label("新增自定义方案", systemImage: "plus.circle")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(AppTheme.energyBlue)
-                            .frame(maxWidth: .infinity)
-                            .padding(12)
-                            .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+                        Image(systemName: "bubble.left.and.bubble.right")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(AppTheme.primaryText)
+                            .frame(width: 32, height: 32)
+                            .background(AppTheme.cardBackground, in: Circle())
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, AppTheme.pagePadding)
-
-                    if !messages.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("AI 对话")
-                                .font(.headline)
-                                .foregroundStyle(AppTheme.primaryText)
-                            ForEach(messages) { message in
-                                messageBubble(message)
-                            }
-                        }
-                        .padding(.horizontal, AppTheme.pagePadding)
-                    }
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(AppTheme.expenseRed)
-                            .padding(.horizontal, AppTheme.pagePadding)
-                    }
+                    .accessibilityLabel("打开 AI 对话窗口")
                 }
-                .padding(.top, 12)
-                .padding(.bottom, 20)
-                // 键盘可被轻易收起：滚动即收 + 点击列表空白处即收。
-                .scrollDismissesKeyboard(.immediately)
-                .onTapGesture { hideKeyboard() }
-            }
+                .padding(.horizontal, AppTheme.pagePadding)
 
-            latestActivityBar
-            composerBar
+                heroCard
+
+                Text("跟进方案")
+                    .font(.headline)
+                    .foregroundStyle(AppTheme.primaryText)
+                    .padding(.horizontal, AppTheme.pagePadding)
+                    .overlay(alignment: .trailing) {
+                        Text("长按卡片可排序")
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .padding(.trailing, AppTheme.pagePadding)
+                    }
+
+                ForEach(planItems) { item in
+                    followUpPlanCard(item)
+                        .padding(.horizontal, AppTheme.pagePadding)
+                }
+
+                // 自定义方案入口：手动新增；AI 也可通过 update_plan 动作自动创建。
+                Button {
+                    customTitle = ""
+                    customDetail = ""
+                    customPrompt = ""
+                    showCustomPlanSheet = true
+                } label: {
+                    Label("新增自定义方案", systemImage: "plus.circle")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.energyBlue)
+                        .frame(maxWidth: .infinity)
+                        .padding(12)
+                        .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, AppTheme.pagePadding)
+
+                if let planError {
+                    Text(planError)
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.expenseRed)
+                        .padding(.horizontal, AppTheme.pagePadding)
+                }
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 20)
         }
+        .scrollDismissesKeyboard(.immediately)
+        .onTapGesture { hideKeyboard() }
         .background(AppTheme.appBackground.ignoresSafeArea())
         .sheet(isPresented: $showSettings) {
             NavigationStack {
@@ -152,57 +547,6 @@ struct AIAdvisorView: View {
                         }
                     }
             }
-        }
-        .confirmationDialog("快捷提问", isPresented: $showQuickPrompts) {
-            Button("这个月哪类开销最该压缩？") { ask("这个月哪类开销最该压缩？") }
-            Button("帮我定一个下个月省钱目标") { ask("帮我定一个下个月省钱目标") }
-            Button("按当前节奏月底会超预算吗？") { ask("按当前节奏月底会超预算吗？") }
-            Button("取消", role: .cancel) {}
-        }
-        .sheet(isPresented: $showHistorySheet) {
-            NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if messages.isEmpty {
-                            Text("还没有对话记录。")
-                                .font(.subheadline)
-                                .foregroundStyle(AppTheme.secondaryText)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                                .padding(.top, 60)
-                        } else {
-                            ForEach(messages) { message in
-                                messageBubble(message)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, AppTheme.pagePadding)
-                    .padding(.vertical, 16)
-                }
-                .background(AppTheme.appBackground.ignoresSafeArea())
-                .navigationTitle("对话历史")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("清空", role: .destructive) {
-                            messages = []
-                            showHistorySheet = false
-                        }
-                        .disabled(messages.isEmpty)
-                    }
-                }
-            }
-        }
-        .alert("确认删除账单", isPresented: deletionAlertBinding, presenting: pendingDeletion) { pending in
-            Button("删除 \(pending.pendingDeletion.count) 笔", role: .destructive) {
-                let deleted = AIAdvisorActionExecutor.confirmDeletion(pending, context: context)
-                messages.append(AdvisorMessage(role: .assistant, text: deleted > 0 ? "✅ 已按你的确认删除 \(deleted) 笔账单。" : "删除未生效。"))
-                Task { await refreshDigestOnly() }
-            }
-            Button("取消", role: .cancel) {
-                messages.append(AdvisorMessage(role: .assistant, text: "已取消 AI 的删除请求，未改动任何账单。"))
-            }
-        } message: { pending in
-            Text("\(pending.pendingDeletionReason ?? "AI 认为这些账单需要删除")\n共 \(pending.pendingDeletion.count) 笔，删除后无法恢复。")
         }
         .sheet(isPresented: $showCustomPlanSheet) {
             NavigationStack {
@@ -254,34 +598,22 @@ struct AIAdvisorView: View {
                 }
             }
         }
-        .onAppear {
-            voice.onFinish = { text in
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    question = text
-                }
-            }
-        }
         .task {
             await reload()
-            consumePendingQuestion()
         }
-        .onReceive(NotificationCenter.default.publisher(for: AdvisorQuestionRequest.notification)) { _ in
-            consumePendingQuestion()
+        .onReceive(NotificationCenter.default.publisher(for: .followUpPlansChanged)) { _ in
+            planItems = FollowUpPlanStore.load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .advisorReplyArrived)) { _ in
+            if plan == nil, AIAdvisorConfiguration.load().canCall, !planBusy {
+                generatePlan()
+            }
         }
     }
 
-    /// 消费首页/预算页递交的提问；正在请求时保留待 1.5 秒后重试，避免问题被丢弃。
-    private func consumePendingQuestion() {
-        guard let text = AdvisorQuestionRequest.pendingText else { return }
-        guard !busy else {
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                consumePendingQuestion()
-            }
-            return
-        }
-        AdvisorQuestionRequest.pendingText = nil
-        ask(text)
+    /// 点击列表空白处收起键盘。
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var heroCard: some View {
@@ -326,7 +658,7 @@ struct AIAdvisorView: View {
                     .padding(.vertical, 11)
                     .background(.white, in: Capsule())
             }
-            .disabled(busy)
+            .disabled(planBusy)
 
             Text(plan == nil
                  ? "* 本地按预算/支出的固定比例估算，仅供参考；开启 AI 后由 AI 根据历史账单计算实际可省金额。"
@@ -390,7 +722,7 @@ struct AIAdvisorView: View {
                         .foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
-                Button("开启") { ask(item.prompt) }
+                Button("开启") { chat.submit(item.prompt, context: context) }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
@@ -447,7 +779,7 @@ struct AIAdvisorView: View {
                 .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             Button {
-                ask(item.prompt)
+                chat.submit(item.prompt, context: context)
             } label: {
                 Text(item.prompt)
                     .font(.caption)
@@ -548,103 +880,6 @@ struct AIAdvisorView: View {
         return "每笔支出都会通知你"
     }
 
-    private func messageBubble(_ message: AdvisorMessage) -> some View {
-        HStack {
-            if message.role == .user { Spacer(minLength: 40) }
-            Text(message.text)
-                .font(.subheadline)
-                .foregroundStyle(message.role == .user ? .white : AppTheme.primaryText)
-                .padding(12)
-                .background(
-                    message.role == .user
-                        ? AnyShapeStyle(AppTheme.energyBlue)
-                        : AnyShapeStyle(AppTheme.cardBackground),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                )
-            if message.role == .assistant { Spacer(minLength: 40) }
-        }
-    }
-
-    /// 输入条上方的最新动态条：对话内容不常驻主列表，这里只显示一条摘要，点按查看完整历史。
-    @ViewBuilder
-    private var latestActivityBar: some View {
-        if busy || !messages.isEmpty {
-            Button {
-                showHistorySheet = true
-            } label: {
-                HStack(spacing: 8) {
-                    if busy {
-                        ProgressView().controlSize(.small)
-                        Text("AI 正在根据账单思考…")
-                            .font(.caption)
-                            .foregroundStyle(AppTheme.secondaryText)
-                    } else {
-                        Image(systemName: "bubble.left.and.bubble.right")
-                            .font(.caption)
-                            .foregroundStyle(AppTheme.energyBlue)
-                        Text(messages.last(where: { $0.role == .assistant })?.text ?? "AI 已回复")
-                            .font(.caption)
-                            .foregroundStyle(AppTheme.secondaryText)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Text(messages.isEmpty ? "" : "历史 ›")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.energyBlue)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(AppTheme.cardBackground)
-                // 让整条（含 Spacer 空白区）都可点击打开历史。
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    /// 点击列表空白处收起键盘。
-    private func hideKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-
-    private var composerBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                showQuickPrompts = true
-            } label: {
-                Image(systemName: "plus.circle")
-                    .font(.title2)
-                    .foregroundStyle(AppTheme.secondaryText)
-            }
-            HStack(spacing: 6) {
-                TextField("想让 Energy 帮你做什么？", text: $question)
-                    .font(.subheadline)
-                    .submitLabel(.send)
-                    .onSubmit { sendQuestion() }
-                Button {
-                    if voice.isRecording { voice.stop() } else { voice.start() }
-                } label: {
-                    Image(systemName: voice.isRecording ? "mic.fill" : "mic")
-                        .foregroundStyle(voice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .glassSurface(cornerRadius: 20)
-
-            Button {
-                sendQuestion()
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? AppTheme.secondaryText : AppTheme.energyBlue)
-            }
-            .disabled(busy || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .padding(.horizontal, AppTheme.pagePadding)
-        .padding(.vertical, 10)
-    }
-
     private func reload() async {
         digest = await AIAdvisorService.loadDigest(context: context)
         if AIAdvisorConfiguration.load().canCall {
@@ -653,9 +888,9 @@ struct AIAdvisorView: View {
     }
 
     private func generatePlan() {
-        guard !busy else { return }
-        busy = true
-        errorMessage = nil
+        guard !planBusy else { return }
+        planBusy = true
+        planError = nil
         let config = AIAdvisorConfiguration.load()
         let currentDigest = digest
         Task {
@@ -663,66 +898,12 @@ struct AIAdvisorView: View {
                 let generated = try await AIAdvisorService.generatePlan(digest: currentDigest, config: config)
                 await MainActor.run {
                     plan = generated
-                    busy = false
+                    planBusy = false
                 }
             } catch {
                 await MainActor.run {
-                    errorMessage = error.localizedDescription
-                    busy = false
-                }
-            }
-        }
-    }
-
-    private func sendQuestion() {
-        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        question = ""
-        ask(text)
-    }
-
-    private func ask(_ text: String) {
-        guard !busy else { return }
-        let config = AIAdvisorConfiguration.load()
-        guard config.canCall else {
-            errorMessage = AIAdvisorError.notConfigured.localizedDescription
-            showSettings = true
-            return
-        }
-        messages.append(AdvisorMessage(role: .user, text: text))
-        busy = true
-        errorMessage = nil
-        let currentDigest = digest
-        let snapshot = AIAdvisorService.loadLedgerSnapshotJSON(context: context)
-        Task {
-            do {
-                let reply = try await AIAdvisorService.ask(text, digest: currentDigest, config: config, ledgerSnapshotJSON: snapshot)
-                // 解析并执行 AI 动作（改卡片 / 批量记账 / 改账单；删除只登记，待用户确认）
-                let actions = AIAdvisorActionExecutor.parseActions(from: reply)
-                let display = Self.strippedDisplayText(reply)
-                await MainActor.run {
-                    messages.append(AdvisorMessage(role: .assistant, text: display))
-                    if !actions.isEmpty {
-                        let execution = AIAdvisorActionExecutor.execute(actions: actions, context: context)
-                        planItems = FollowUpPlanStore.load()
-                        if !execution.appliedNotes.isEmpty {
-                            messages.append(AdvisorMessage(role: .assistant, text: "✅ " + execution.appliedNotes.joined(separator: "；")))
-                        }
-                        if !execution.pendingDeletion.isEmpty {
-                            pendingDeletion = execution
-                        }
-                    }
-                    busy = false
-                    // 兜底：提问先于「AI 省钱方案」生成时（如从首页提问条直接进来），补一次生成，
-                    // 避免 heroCard 一直停留在本地估算星号状态。
-                    if plan == nil, AIAdvisorConfiguration.load().canCall {
-                        generatePlan()
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    errorMessage = error.localizedDescription
-                    busy = false
+                    planError = error.localizedDescription
+                    planBusy = false
                 }
             }
         }
@@ -737,18 +918,5 @@ struct AIAdvisorView: View {
             text = String(text[..<range.lowerBound])
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// AI 删除请求确认弹窗绑定。
-    private var deletionAlertBinding: Binding<Bool> {
-        Binding(
-            get: { pendingDeletion != nil },
-            set: { if !$0 { pendingDeletion = nil } }
-        )
-    }
-
-    /// 动作执行后只刷新统计，不自动重新生成省钱方案（避免额外 API 调用）。
-    private func refreshDigestOnly() async {
-        digest = await AIAdvisorService.loadDigest(context: context)
     }
 }

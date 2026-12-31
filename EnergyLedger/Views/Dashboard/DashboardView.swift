@@ -32,6 +32,7 @@ struct DashboardView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 28)
             }
+            .scrollDismissesKeyboard(.immediately)
             .background(AppTheme.appBackground.ignoresSafeArea())
             .navigationTitle(AppConfiguration.appName)
             .navigationBarTitleDisplayMode(.large)

@@ -337,7 +337,8 @@ enum AIAdvisorService {
 
     @discardableResult
     static func ask(_ question: String, digest: SpendingDigest, config: AIAdvisorConfiguration,
-                    ledgerSnapshotJSON: String? = nil) async throws -> String {
+                    ledgerSnapshotJSON: String? = nil,
+                    imageJPEGData: Data? = nil) async throws -> String {
         guard config.canCall else { throw AIAdvisorError.notConfigured }
         guard let url = config.chatCompletionsURL else { throw AIAdvisorError.invalidURL }
         var userPrompt = "以下是用户的账单聚合统计（JSON）：\n\(digest.summaryJSON)"
@@ -345,7 +346,17 @@ enum AIAdvisorService {
             userPrompt += "\n\n以下是用户最近账单明细（JSON，transaction_id 可用于 update_transaction / delete_transactions）：\n\(ledgerSnapshotJSON)"
         }
         userPrompt += "\n\n用户问题：\(question)"
-        return try await requestCompletion(url: url, config: config, userPrompt: userPrompt)
+        let userContent: Any
+        if let imageJPEGData, !imageJPEGData.isEmpty {
+            // OpenAI 兼容的视觉消息格式：text + image_url(data URL)。模型不支持图片时服务端会返回 4xx 错误原文。
+            userContent = [
+                ["type": "text", "text": userPrompt] as [String: Any],
+                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + imageJPEGData.base64EncodedString()]] as [String: Any]
+            ]
+        } else {
+            userContent = userPrompt
+        }
+        return try await requestCompletion(url: url, config: config, userContent: userContent)
     }
 
     static func generatePlan(digest: SpendingDigest, config: AIAdvisorConfiguration) async throws -> SavingsPlan {
@@ -368,11 +379,19 @@ enum AIAdvisorService {
         config: AIAdvisorConfiguration,
         userPrompt: String
     ) async throws -> String {
+        try await requestCompletion(url: url, config: config, userContent: userPrompt)
+    }
+
+    private static func requestCompletion(
+        url: URL,
+        config: AIAdvisorConfiguration,
+        userContent: Any
+    ) async throws -> String {
         var body: [String: Any] = [
             "model": config.model.trimmingCharacters(in: .whitespacesAndNewlines),
             "messages": [
                 ["role": "system", "content": systemPrompt],
-                ["role": "user", "content": userPrompt]
+                ["role": "user", "content": userContent]
             ],
             "max_tokens": 1600
         ]

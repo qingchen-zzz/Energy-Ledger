@@ -11,8 +11,8 @@ struct RootView: View {
     @State private var showBackTapAlbum = false
     @State private var editingLast: Transaction?
     @State private var didHandleTestBackTap = false
-    @State private var advisorDraft = ""
-    @StateObject private var advisorVoice = VoiceRecognitionService()
+    /// AI 对话统一收在浮层控制器里：首页 / 预算页提问条、跟进页卡片共用同一份对话。
+    @StateObject private var chat = AdvisorChatController()
     @AppStorage(AppConfiguration.DefaultsKey.appearance) private var appearance = "system"
 
     private var preferredScheme: ColorScheme? {
@@ -51,7 +51,11 @@ struct RootView: View {
                 }
                 .tag(RootTab.budget.rawValue)
 
-            AIAdvisorView()
+            AIAdvisorView(chat: chat)
+                .safeAreaInset(edge: .bottom) {
+                    // 跟进页同样显示提问条：提问后在当前页弹出聊天浮层回复。
+                    globalAdvisorBar
+                }
                 .tabItem {
                     Image(systemName: RootTab.advisor.icon)
                         .accessibilityLabel(RootTab.advisor.title)
@@ -60,6 +64,18 @@ struct RootView: View {
         }
         .tint(AppTheme.energyBlue)
         .preferredColorScheme(preferredScheme)
+        .overlay {
+            if chat.isPresented {
+                AdvisorChatOverlay(chat: chat)
+                    .zIndex(10)
+            }
+        }
+        .onChange(of: chat.voice.transcript) { _, newValue in
+            // 语音实时输入：识别中的部分结果直接回填到输入框。
+            if chat.voice.isRecording, !newValue.isEmpty {
+                chat.draft = newValue
+            }
+        }
         .fullScreenCover(isPresented: $locked) {
             AppLockView {
                 locked = false
@@ -102,11 +118,6 @@ struct RootView: View {
             consumeBackTapEditRequest()
         }
         .onAppear {
-            advisorVoice.onFinish = { text in
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    advisorDraft = text
-                }
-            }
             // 仅模拟器 UI 截图自动化使用：ENERGYLEDGER_UITEST_TAB=0..2 指定初始 Tab，正常启动不生效。
             if let raw = ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_TAB"],
                let index = Int(raw), let tab = RootTab(rawValue: index) {
@@ -127,8 +138,7 @@ struct RootView: View {
             }
             // 仅模拟器演示使用：ENERGYLEDGER_SIM_ASK 直递交一条提问（走真实 AI 请求链路），正常启动不生效。
             if let demoAsk = ProcessInfo.processInfo.environment["ENERGYLEDGER_SIM_ASK"], !demoAsk.isEmpty {
-                selection = RootTab.advisor.rawValue
-                AdvisorQuestionRequest.submit(demoAsk)
+                chat.submit(demoAsk, context: context)
             }
             consumeBackTapEditRequest()
         }
@@ -155,32 +165,33 @@ struct RootView: View {
     }
 
     /// 全局提问条：液态玻璃胶囊输入区（iOS 26 原生 glassEffect，低版本 Material 兼容）。
+    /// 提问后在当前页直接弹出液态玻璃聊天浮层回复，不跳页。
     private var globalAdvisorBar: some View {
         HStack(spacing: 8) {
             Button {
-                selection = RootTab.advisor.rawValue
+                chat.open()
             } label: {
                 Image(systemName: "plus.circle")
                     .font(.title2)
                     .foregroundStyle(AppTheme.secondaryText)
             }
-            .accessibilityLabel("打开跟进页")
+            .accessibilityLabel("打开 AI 对话窗口")
             HStack(spacing: 6) {
-                TextField("想让 Energy 帮你做什么？", text: $advisorDraft)
+                TextField("想让 Energy 帮你做什么？", text: $chat.draft)
                     .font(.subheadline)
                     .submitLabel(.send)
                     .onSubmit(submitAdvisorQuestion)
                 Button {
-                    if advisorVoice.isRecording {
-                        advisorVoice.stop()
+                    if chat.voice.isRecording {
+                        chat.voice.stop()
                     } else {
-                        advisorVoice.start()
+                        chat.voice.start()
                     }
                 } label: {
-                    Image(systemName: advisorVoice.isRecording ? "mic.fill" : "mic")
-                        .foregroundStyle(advisorVoice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
+                    Image(systemName: chat.voice.isRecording ? "mic.fill" : "mic")
+                        .foregroundStyle(chat.voice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
                 }
-                .accessibilityLabel(advisorVoice.isRecording ? "停止语音输入" : "语音输入")
+                .accessibilityLabel(chat.voice.isRecording ? "停止语音输入" : "语音输入")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -191,22 +202,18 @@ struct RootView: View {
             } label: {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(advisorDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? AppTheme.secondaryText : AppTheme.energyBlue)
+                    .foregroundStyle(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.busy ? AppTheme.secondaryText : AppTheme.energyBlue)
             }
-            .disabled(advisorDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(chat.busy || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel("发送提问")
         }
         .padding(.horizontal, AppTheme.pagePadding)
         .padding(.vertical, 10)
     }
 
-    /// 提交全局提问：递交并切到「帮你跟进」页，由其调用 AI 处理。
+    /// 提交全局提问：就地弹出聊天浮层并交给控制器调用 AI。
     private func submitAdvisorQuestion() {
-        let text = advisorDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        advisorDraft = ""
-        AdvisorQuestionRequest.submit(text)
-        selection = RootTab.advisor.rawValue
+        chat.submit(chat.draft, context: context)
     }
 }
 

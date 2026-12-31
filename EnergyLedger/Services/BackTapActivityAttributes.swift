@@ -86,7 +86,8 @@ enum BackTapLiveActivity {
                        subtitle: String,
                        categoryText: String = "",
                        amountText: String,
-                       progress: Double) {
+                       progress: Double,
+                       alert: String? = nil) {
         guard let activity else { return }
         let state = BackTapActivityAttributes.ContentState(
             phase: phase,
@@ -98,7 +99,18 @@ enum BackTapLiveActivity {
         )
         let content = ActivityContent(state: state, staleDate: nil, relevanceScore: 100)
         Task {
-            await activity.update(content)
+            if let alert, !alert.isEmpty {
+                // 带 alert 更新：系统会把灵动岛短暂展开并弹出横幅（结果出来时的“弹出”靠它；
+                // 只更新内容时灵动岛多数时候只是角落的小圆环，看不见文案）。
+                let configuration = AlertConfiguration(
+                    title: LocalizedStringResource(stringLiteral: "Energy 记账"),
+                    body: LocalizedStringResource(stringLiteral: alert),
+                    sound: .default
+                )
+                await activity.update(content, alertConfiguration: configuration)
+            } else {
+                await activity.update(content)
+            }
         }
     }
 

@@ -23,6 +23,7 @@ struct BudgetView: View {
                 .padding(.horizontal, AppTheme.pagePadding)
                 .padding(.bottom, 30)
             }
+            .scrollDismissesKeyboard(.immediately)
             .background(AppTheme.appBackground.ignoresSafeArea())
             .navigationTitle("预算")
             .toolbar {
