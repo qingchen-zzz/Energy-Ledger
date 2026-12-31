@@ -278,7 +278,7 @@ enum AIAdvisorService {
         """
         let text = try await requestCompletion(url: url, config: config, userPrompt: userPrompt)
         if let plan = parsePlan(text) { return plan }
-        return SavingsPlan(opportunities: 0, estimatedMonthlySaving: "—", summary: text, tips: [])
+        return SavingsPlan(opportunityCount: 0, estimatedMonthlySaving: "—", summary: text, tips: [])
     }
 
     private static func requestCompletion(

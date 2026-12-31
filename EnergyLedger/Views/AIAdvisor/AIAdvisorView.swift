@@ -175,7 +175,9 @@ struct AIAdvisorView: View {
                 Text(plan == nil ? "开启 AI 省钱方案" : "重新生成省钱方案")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Color(uiColor: UIColor { traits in
-                        traits.userInterfaceStyle == .dark ? 0x0B0F17 : 0x1F63FF
+                        traits.userInterfaceStyle == .dark
+                            ? UIColor(red: 0.043, green: 0.059, blue: 0.090, alpha: 1)
+                            : UIColor(red: 0.122, green: 0.388, blue: 1.000, alpha: 1)
                     }))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 11)
