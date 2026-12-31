@@ -340,11 +340,7 @@ private struct HomeBillsSection: View {
     @StateObject private var vm = TransactionViewModel()
     @State private var selected: Transaction?
     @State private var editing: Transaction?
-    @State private var showAdd = false
-    @State private var showImport = false
     @State private var showFilters = false
-    @State private var showVoice = false
-    @State private var photoMode: PhotoBookkeepingMode?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -363,14 +359,6 @@ private struct HomeBillsSection: View {
                         .foregroundStyle(AppTheme.energyBlue)
                 }
                 .accessibilityLabel("排序与筛选")
-            }
-
-            HStack(spacing: 6) {
-                quickAction("记一笔", icon: "square.and.pencil") { showAdd = true }
-                quickAction("语音", icon: "mic.fill") { showVoice = true }
-                quickAction("拍照", icon: "camera.fill") { photoMode = .camera }
-                quickAction("相册", icon: "photo.on.rectangle") { photoMode = .album }
-                quickAction("导入", icon: "square.and.arrow.down") { showImport = true }
             }
 
             HStack(spacing: 10) {
@@ -406,7 +394,7 @@ private struct HomeBillsSection: View {
             }
 
             if vm.sections.isEmpty {
-                EmptyStateView(icon: "list.bullet.rectangle", title: "还没有账单", subtitle: "点击「记一笔」或双击背板自动记账")
+                EmptyStateView(icon: "list.bullet.rectangle", title: "还没有账单", subtitle: "轻点手机背面两下即可截屏识别记账")
             } else {
                 ForEach(vm.sections) { section in
                     VStack(alignment: .leading, spacing: 4) {
@@ -455,36 +443,9 @@ private struct HomeBillsSection: View {
         .sheet(item: $editing) { tx in
             TransactionEditorView(transaction: tx, categories: vm.categories)
         }
-        .sheet(isPresented: $showAdd, onDismiss: { vm.refresh() }) {
-            TransactionEditorView(transaction: nil, categories: vm.categories.isEmpty ? CategoryRepository.fetchAll(in: context) : vm.categories)
-        }
-        .sheet(isPresented: $showImport, onDismiss: { vm.refresh() }) {
-            NavigationStack { ExcelImportView() }
-        }
-        .sheet(isPresented: $showVoice, onDismiss: { vm.refresh() }) {
-            VoiceBookkeepingView { vm.refresh() }
-        }
-        .sheet(item: $photoMode, onDismiss: { vm.refresh() }) { mode in
-            PhotoBookkeepingView(mode: mode) { vm.refresh() }
-        }
         .sheet(isPresented: $showFilters, onDismiss: { vm.refresh() }) {
             TransactionFilterSheet(vm: vm, categories: vm.categories)
         }
-    }
-
-    private func quickAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.subheadline)
-                    .frame(width: 34, height: 34)
-                    .background(AppTheme.energyBlueSoft, in: Circle())
-                    .foregroundStyle(AppTheme.energyBlue)
-                Text(title).font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
     }
 
     private func dateHeader(_ section: TransactionSection) -> some View {

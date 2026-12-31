@@ -7,6 +7,10 @@ struct RootView: View {
     @State private var locked = false
     @State private var selection = RootTab.home.rawValue
     @State private var showSetupGuide = false
+    @State private var showBackTapAlbum = false
+    @State private var island: BackTapIslandState?
+    @State private var islandExpanded = false
+    @State private var didHandleTestBackTap = false
     @AppStorage(AppConfiguration.DefaultsKey.appearance) private var appearance = "system"
 
     private var preferredScheme: ColorScheme? {
@@ -64,6 +68,40 @@ struct RootView: View {
                     }
             }
         }
+        .sheet(isPresented: $showBackTapAlbum) {
+            PhotoBookkeepingView(mode: .album) { NotificationCenter.postLedgerDidChange() }
+        }
+        .overlay(alignment: .top) {
+            if let island {
+                BackTapIslandView(state: island, expanded: $islandExpanded)
+                    .padding(.top, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .animation(.spring(response: 0.32, dampingFraction: 0.8), value: islandExpanded)
+            }
+        }
+        .onOpenURL { url in
+            guard url.host == "backtap" else { return }
+            let count = Int(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "count" })?.value ?? "") ?? 2
+            selection = RootTab.home.rawValue
+            Task { @MainActor in await BackTapCaptureService.handle(count: count) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BackTapCaptureService.openAlbumNotification)) { _ in
+            showBackTapAlbum = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BackTapCaptureService.islandNotification)) { value in
+            guard let note = value as? Notification, let info = note.userInfo as? [String: String] else { return }
+            island = BackTapIslandState(
+                phase: info["phase"] ?? "recognizing",
+                title: info["title"] ?? "Energy 记账",
+                detail: info["detail"] ?? "",
+                amount: info["amount"] ?? ""
+            )
+            Task {
+                try? await Task.sleep(nanoseconds: 7_000_000_000)
+                island = nil
+                islandExpanded = false
+            }
+        }
         .onAppear {
             // 仅模拟器 UI 截图自动化使用：ENERGYLEDGER_UITEST_TAB=0..2 指定初始 Tab，正常启动不生效。
             if let raw = ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_TAB"],
@@ -75,6 +113,13 @@ struct RootView: View {
                 locked = true
             } else if !UserDefaults.standard.bool(forKey: AppConfiguration.DefaultsKey.setupGuideShown) {
                 showSetupGuide = true
+            }
+            // 仅模拟器实时演示使用：ENERGYLEDGER_UITEST_BACKTAP=2/3 触发真实背面轻点链路，正常启动不生效。
+            if !didHandleTestBackTap,
+               let raw = ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_BACKTAP"],
+               let count = Int(raw), count == 2 || count == 3 {
+                didHandleTestBackTap = true
+                Task { @MainActor in await BackTapCaptureService.handle(count: count) }
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -142,5 +187,64 @@ private struct AppLockView: View {
             let ok = await SecurityService.unlockWithBiometrics()
             if ok { onUnlock() }
         }
+    }
+}
+
+struct BackTapIslandState: Equatable {
+    var phase: String
+    var title: String
+    var detail: String
+    var amount: String
+}
+
+/// 与灵动岛一致的胶囊样式（模拟器内保证可见；真机同时由 ActivityKit 在系统灵动岛呈现）。
+private struct BackTapIslandView: View {
+    let state: BackTapIslandState
+    @Binding var expanded: Bool
+
+    private var accent: Color {
+        switch state.phase {
+        case "saved": return .green
+        case "failed": return .orange
+        default: return .cyan
+        }
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.spring(response: 0.3)) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: state.phase == "saved" ? "checkmark.circle.fill" : "hand.tap.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(accent)
+                if expanded {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(state.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Text(state.detail)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 4)
+                    Text(state.amount)
+                        .font(.system(.footnote, design: .rounded).weight(.bold))
+                        .foregroundStyle(.white)
+                } else {
+                    Text(state.amount)
+                        .font(.system(.caption, design: .rounded).weight(.bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(width: expanded ? 330 : 176, height: expanded ? 76 : 40)
+            .background(Color.black, in: Capsule())
+            .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(state.title) \(state.detail)")
     }
 }

@@ -1,9 +1,10 @@
 import Foundation
 import AppIntents
 
-/// 向「快捷指令」App 暴露 Energy 记账动作。
-/// 背板双击需要用户在「设置 → 辅助功能 → 触控 → 轻点背面 → 轻点两下」中选择
-/// 名为「Energy 记账 - 双击背板自动记账」的快捷指令（App 不监听背板手势）。
+/// 向「快捷指令」App 暴露背面轻点记账动作。
+/// 绑定方式：iPhone「设置 → 辅助功能 → 触控 → 轻点背面 → 轻点两下 / 轻点三下」，
+/// 选择对应的快捷指令（快捷指令内容：截屏 → 本 App 的「双击背面 · 截屏记账」）。
+/// App 不直接监听背板手势，遵循 iOS 系统隐私与辅助功能规范。
 struct EnergyAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -15,5 +16,52 @@ struct EnergyAppShortcuts: AppShortcutsProvider {
             shortTitle: "识别付款截图",
             systemImageName: "doc.text.viewfinder"
         )
+        AppShortcut(
+            intent: EnergyBackTapDoubleIntent(),
+            phrases: [
+                "用 \(.applicationName) 双击背面记账",
+                "用 \(.applicationName) 双击背面截屏记账"
+            ],
+            shortTitle: "双击背面 · 截屏记账",
+            systemImageName: "hand.tap"
+        )
+        AppShortcut(
+            intent: EnergyBackTapTripleIntent(),
+            phrases: [
+                "用 \(.applicationName) 三击背面拍照记账",
+                "用 \(.applicationName) 三击背面记账"
+            ],
+            shortTitle: "三击背面 · 相册记账",
+            systemImageName: "camera"
+        )
+    }
+}
+
+/// 轻点背面两下：接收「截屏」动作输出，本地 OCR 入账并在灵动岛显示进度与结果。
+struct EnergyBackTapDoubleIntent: AppIntent {
+    static let title: LocalizedStringResource = "Energy 记账 · 双击背面截屏记账"
+    static let description = IntentDescription("背面轻点两下触发：本地识别付款截图并自动入账，灵动岛同步显示状态。")
+    static let openAppWhenRun = false
+    static let isDiscoverable = true
+
+    @Parameter(title: "付款截图", description: "由快捷指令的“截屏”动作输出传入")
+    var screenshot: IntentFile?
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        await BackTapCaptureService.handle(count: 2, screenshotData: screenshot?.data)
+        return .result(dialog: IntentDialog("已完成背面双击记账识别"))
+    }
+}
+
+/// 轻点背面三下：打开相册/拍照识别账单，灵动岛显示等待状态。
+struct EnergyBackTapTripleIntent: AppIntent {
+    static let title: LocalizedStringResource = "Energy 记账 · 三击背面相册记账"
+    static let description = IntentDescription("背面轻点三下触发：打开相册选择账单截图并本地识别入账。")
+    static let openAppWhenRun = true
+    static let isDiscoverable = true
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        await BackTapCaptureService.handle(count: 3)
+        return .result(dialog: IntentDialog("已打开相册记账"))
     }
 }

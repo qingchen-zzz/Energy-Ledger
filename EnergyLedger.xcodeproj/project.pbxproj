@@ -6,6 +6,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B10000020000000000000001 /* BackTapActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001; };
+		B10000020000000000000002 /* BackTapCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000002; };
+		B10000020000000000000003 /* EnergyLedgerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000003; };
+		B10000020000000000000004 /* BackTapActivityAttributes.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001; };
+		B10000020000000000000005 /* EnergyLedgerWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B10000010000000000000005; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000020000000000000001 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A10000010000000000000001 /* AppIcon.icon */; };
+		A10000020000000000000002 /* AppIconGlassCoin.icon in Resources */ = {isa = PBXBuildFile; fileRef = A10000010000000000000002 /* AppIconGlassCoin.icon */; };
+		A10000020000000000000003 /* AppIconMidnight.icon in Resources */ = {isa = PBXBuildFile; fileRef = A10000010000000000000003 /* AppIconMidnight.icon */; };
 		7D9F2EA5D494D92F3AE43840 /* AppConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC2142DB9CB8F130DBB31B0D; };
 		6137EA63807946182DE74EE9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B6402F5FD4C2A3A368C3E5; };
 		2F769C841C181460039C03C2 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D1475DD91FDDDC2D8F8BE2; };
@@ -127,6 +135,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		B10000050000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 16EEAF57BAFC2A41CAB7C99A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B10000040000000000000001;
+			remoteInfo = EnergyLedgerWidget;
+		};
 		2A967F02B51E4FCB8BFEC3B4 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 16EEAF57BAFC2A41CAB7C99A /* Project object */;
@@ -144,6 +159,14 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		B10000010000000000000001 /* BackTapActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackTapActivityAttributes.swift"; sourceTree = "<group>"; };
+		B10000010000000000000002 /* BackTapCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BackTapCaptureService.swift"; sourceTree = "<group>"; };
+		B10000010000000000000003 /* EnergyLedgerWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EnergyLedgerWidget.swift"; sourceTree = "<group>"; };
+		B10000010000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
+		B10000010000000000000005 /* EnergyLedgerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "EnergyLedgerWidget.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000010000000000000001 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = "com.apple.iconcomposer.icon"; path = "AppIcon.icon"; sourceTree = "<group>"; };
+		A10000010000000000000002 /* AppIconGlassCoin.icon */ = {isa = PBXFileReference; lastKnownFileType = "com.apple.iconcomposer.icon"; path = "AppIconGlassCoin.icon"; sourceTree = "<group>"; };
+		A10000010000000000000003 /* AppIconMidnight.icon */ = {isa = PBXFileReference; lastKnownFileType = "com.apple.iconcomposer.icon"; path = "AppIconMidnight.icon"; sourceTree = "<group>"; };
 		CC2142DB9CB8F130DBB31B0D /* AppConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppConfiguration.swift"; sourceTree = "<group>"; };
 		11B6402F5FD4C2A3A368C3E5 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDelegate.swift"; sourceTree = "<group>"; };
 		F0D1475DD91FDDDC2D8F8BE2 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppTheme.swift"; sourceTree = "<group>"; };
@@ -270,6 +293,17 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		B10000030000000000000004 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B10000020000000000000005 /* EnergyLedgerWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		24AEE934721825F8799B2578 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -291,15 +325,32 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B10000030000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		B10000090000000000000001 /* EnergyLedgerWidget */ = {
+			isa = PBXGroup;
+			children = (
+				B10000010000000000000003 /* EnergyLedgerWidget.swift */,
+				B10000010000000000000004 /* Info.plist */,
+			);
+			path = "EnergyLedgerWidget";
+			sourceTree = "<group>";
+		};
 		587E8ECF87EB504865806687 = {
 			isa = PBXGroup;
 			children = (
 				735779F7D28A7ABD056D3557 /* EnergyLedger */,
 				D0E72E68B8A48084EE535660 /* Products */,
 				C05AB1AABF2228E7E08C0AD8 /* Tests */,
+				B10000090000000000000001 /* EnergyLedgerWidget */,
 			);
 			sourceTree = "<group>";
 		};
@@ -368,6 +419,9 @@
 		FFF492050AC63D307775A7C5 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				A10000010000000000000001 /* AppIcon.icon */,
+				A10000010000000000000002 /* AppIconGlassCoin.icon */,
+				A10000010000000000000003 /* AppIconMidnight.icon */,
 				009F603534BFAF57BB2E9765 /* Assets.xcassets */,
 				127309943A004C3892395A29 /* Localizable.xcstrings */,
 				73E01F580AB869BE98125C04 /* PrivacyInfo.xcprivacy */,
@@ -378,6 +432,8 @@
 		FB848E71D15E71D3DA7DC172 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				B10000010000000000000001 /* BackTapActivityAttributes.swift */,
+				B10000010000000000000002 /* BackTapCaptureService.swift */,
 				9A235DCCE431AF5AABC658C8 /* Backup */,
 				6C4F84642701A471A4EF3716 /* XLSX */,
 				06245D2639FCC29239D75F32 /* AIAdvisorService.swift */,
@@ -550,6 +606,7 @@
 		D0E72E68B8A48084EE535660 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				B10000010000000000000005 /* EnergyLedgerWidget.appex */,
 				2F370AC9DDC80A176889296C /* EnergyLedger.app */,
 				74C5316A24AB3B3913E9EDAF /* EnergyLedgerTests.xctest */,
 				8C8833596544BF883B2B8D7B /* EnergyLedgerUITests.xctest */,
@@ -617,10 +674,12 @@
 				F3BE5FC6230A1F764F4448D5,
 				24AEE934721825F8799B2578,
 				71CCAADE1E1901511C7453CB,
+				B10000030000000000000004 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B10000060000000000000001 /* PBXTargetDependency */,
 			);
 			name = "EnergyLedger";
 			productName = "EnergyLedger";
@@ -663,6 +722,23 @@
 			productReference = 8C8833596544BF883B2B8D7B /* EnergyLedgerUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		B10000040000000000000001 /* EnergyLedgerWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B10000070000000000000001 /* Build configuration list for PBXNativeTarget "EnergyLedgerWidget" */;
+			buildPhases = (
+				B10000030000000000000001 /* Sources */,
+				B10000030000000000000002 /* Frameworks */,
+				B10000030000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = EnergyLedgerWidget;
+			productName = EnergyLedgerWidget;
+			productReference = B10000010000000000000005 /* EnergyLedgerWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -676,6 +752,7 @@
 					46950AA50710E0600F672E53 = {CreatedOnToolsVersion = 15.0; };
 					F4753F19B77C5F4F576D3504 = {CreatedOnToolsVersion = 15.0; TestTargetID = 46950AA50710E0600F672E53; };
 					A13D92A8ABEBADEDD562DDB1 = {CreatedOnToolsVersion = 15.0; TestTargetID = 46950AA50710E0600F672E53; };
+					B10000040000000000000001 = {CreatedOnToolsVersion = 16.0; };
 				};
 			};
 			buildConfigurationList = 238DE9E66FBF5F6AC63DB2B7 /* Build configuration list for PBXProject "EnergyLedger" */;
@@ -691,6 +768,7 @@
 				46950AA50710E0600F672E53 /* EnergyLedger */,
 				F4753F19B77C5F4F576D3504 /* EnergyLedgerTests */,
 				A13D92A8ABEBADEDD562DDB1 /* EnergyLedgerUITests */,
+				B10000040000000000000001 /* EnergyLedgerWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -700,6 +778,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B10000020000000000000001 /* BackTapActivityAttributes.swift in Sources */,
+				B10000020000000000000002 /* BackTapCaptureService.swift in Sources */,
 				7D9F2EA5D494D92F3AE43840 /* AppConfiguration.swift in Sources */,
 				6137EA63807946182DE74EE9 /* AppDelegate.swift in Sources */,
 				2F769C841C181460039C03C2 /* AppTheme.swift in Sources */,
@@ -831,6 +911,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B10000030000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000020000000000000003 /* EnergyLedgerWidget.swift in Sources */,
+				B10000020000000000000004 /* BackTapActivityAttributes.swift in Widget Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -838,6 +927,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000020000000000000001 /* AppIcon.icon in Resources */,
+				A10000020000000000000002 /* AppIconGlassCoin.icon in Resources */,
+				A10000020000000000000003 /* AppIconMidnight.icon in Resources */,
 				77260513C8AAA726CA9947C1 /* Assets.xcassets in Resources */,
 				9FBA2FD5DEA3971B96BBA919 /* Localizable.xcstrings in Resources */,
 				6C2D858F86F4AB4631F8AB9B /* PrivacyInfo.xcprivacy in Resources */,
@@ -849,6 +941,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				6503C3177ADFF9A3B65D7D79 /* Fixtures in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B10000030000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -864,6 +963,11 @@
 			isa = PBXTargetDependency;
 			target = 46950AA50710E0600F672E53 /* EnergyLedger */;
 			targetProxy = 36D8C5C1A37E5C6FAD024F3F /* PBXContainerItemProxy */;
+		};
+		B10000060000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B10000040000000000000001 /* EnergyLedgerWidget */;
+			targetProxy = B10000050000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -906,6 +1010,7 @@
 		FDEF60F1319B77A064A4CBAC /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconGlassCoin AppIconMidnight";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = EnergyLedger/EnergyLedger.entitlements;
 				CODE_SIGN_STYLE = Automatic;
@@ -965,6 +1070,7 @@
 		E1BA34E7BDCA4DFA731BB879 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = "AppIconGlassCoin AppIconMidnight";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = EnergyLedger/EnergyLedger.entitlements;
 				CODE_SIGN_STYLE = Automatic;
@@ -1018,6 +1124,40 @@
 			};
 			name = Release;
 		};
+		B10000080000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = EnergyLedgerWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.energyledger.app.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		B10000080000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = EnergyLedgerWidget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.energyledger.app.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1053,6 +1193,15 @@
 			buildConfigurations = (
 				D16191E00866908E5FFA6EAA /* Debug */,
 				6EB0AEF5EBE90A7F70FE106B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B10000070000000000000001 /* Build configuration list for PBXNativeTarget "EnergyLedgerWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000080000000000000001 /* Debug */,
+				B10000080000000000000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

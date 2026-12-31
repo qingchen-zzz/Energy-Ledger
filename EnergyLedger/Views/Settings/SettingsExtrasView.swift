@@ -209,3 +209,137 @@ private struct MerchantRuleEditor: View {
         }
     }
 }
+
+/// App 图标切换（iOS 26+ 分层 Icon Composer 液态玻璃图标，使用系统备用图标 API）。
+struct AppIconSettingsView: View {
+    private struct IconChoice: Identifiable {
+        let name: String?
+        let title: String
+        let subtitle: String
+        let preview: String
+        var id: String { name ?? "__primary__" }
+    }
+
+    private let choices: [IconChoice] = [
+        IconChoice(name: nil, title: "鲸鱼女仆 · 液态玻璃", subtitle: "默认 · 蓝色玻璃高光与折射", preview: "IconPreviewDefault"),
+        IconChoice(name: "AppIconGlassCoin", title: "金色 ¥ 玻璃币", subtitle: "蓝色背景 + 玻璃金币", preview: "IconPreviewCoin"),
+        IconChoice(name: "AppIconMidnight", title: "午夜蓝 · 液态玻璃", subtitle: "深色玻璃光效", preview: "IconPreviewMidnight"),
+    ]
+
+    @State private var current: String? = UIApplication.shared.alternateIconName
+    @State private var message: String?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(choices) { choice in
+                    Button {
+                        select(choice)
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(choice.preview)
+                                .resizable()
+                                .frame(width: 60, height: 60)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(choice.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(AppTheme.primaryText)
+                                Text(choice.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(AppTheme.secondaryText)
+                            }
+                            Spacer()
+                            if current == choice.name {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(AppTheme.energyBlue)
+                                    .font(.title3)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: {
+                Text("选择主屏幕图标")
+            } footer: {
+                Text("三套图标均采用 Icon Composer 分层格式，在 iOS 26 及以上自动呈现液态玻璃高光、折射与深色/透明外观；切换时系统会弹出确认提示。")
+            }
+            if let message {
+                Section { Text(message).font(.caption).foregroundStyle(AppTheme.secondaryText) }
+            }
+        }
+        .navigationTitle("App 图标")
+        .onAppear { current = UIApplication.shared.alternateIconName }
+    }
+
+    private func select(_ choice: IconChoice) {
+        guard UIApplication.shared.supportsAlternateIcons else {
+            message = "当前系统不支持动态更换图标"
+            return
+        }
+        UIApplication.shared.setAlternateIconName(choice.name) { error in
+            DispatchQueue.main.async {
+                if let error {
+                    message = "切换失败：\(error.localizedDescription)"
+                } else {
+                    current = choice.name
+                    message = "已切换为「\(choice.title)」"
+                }
+            }
+        }
+    }
+}
+
+/// 背面轻点（2 下 / 3 下）说明与模拟测试入口。
+struct BackTapSettingsView: View {
+    @State private var testing = false
+
+    var body: some View {
+        List {
+            Section("系统绑定步骤") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("iOS 不允许第三方 App 直接监听背板敲击，需通过系统「轻点背面」绑定快捷指令：")
+                        .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Text("1. 打开 iPhone「设置 → 辅助功能 → 触控 → 轻点背面」")
+                    Text("2.「轻点两下」选择快捷指令：截屏 → Energy 记账 · 双击背面截屏记账")
+                    Text("3.「轻点三下」选择快捷指令：Energy 记账 · 三击背面相册记账")
+                    Text("4. 若首次使用，先在「快捷指令」App 中新建上述两条快捷指令")
+                }
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.primaryText)
+            }
+
+            Section("灵动岛显示") {
+                Text(BackTapLiveActivity.isSupported
+                     ? "已开启：触发背面轻点后，灵动岛实时显示「识别中 → 已入账金额与商户」，锁屏与待机同样可见。"
+                     : "灵动岛实时活动当前未授权；请在系统设置中允许本 App 的实时活动。")
+                    .font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+
+            Section {
+                Button {
+                    testing = true
+                    Task { @MainActor in
+                        await BackTapCaptureService.handle(count: 2)
+                        testing = false
+                    }
+                } label: {
+                    Label("模拟双击背面 · 截屏识别记账", systemImage: "hand.tap")
+                }
+                .disabled(testing)
+                Button {
+                    Task { @MainActor in await BackTapCaptureService.handle(count: 3) }
+                } label: {
+                    Label("模拟三击背面 · 打开相册记账", systemImage: "photo.on.rectangle")
+                }
+            } header: {
+                Text("模拟测试（无需真机背板）")
+            } footer: {
+                Text("模拟测试使用内置真实账单截图走完整本地 OCR 入账链路，与真机背面双击效果一致。")
+            }
+        }
+        .navigationTitle("背面轻点与灵动岛")
+    }
+}

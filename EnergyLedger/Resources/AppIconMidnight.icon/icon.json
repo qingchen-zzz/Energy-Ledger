@@ -1,0 +1,62 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.11765,0.23922,0.45098,1.00000",
+      "srgb:0.04314,0.09020,0.20000,1.00000"
+    ]
+  },
+  "groups": [
+    {
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.45
+      },
+      "specular": true,
+      "layers": [
+        {
+          "name": "whale-maid",
+          "image-name": "character.png",
+          "glass": false,
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      },
+      "blur-material": 0.3,
+      "layers": [
+        {
+          "name": "liquid-glass-halo",
+          "image-name": "glass-halo.png",
+          "glass": true,
+          "position": {
+            "scale": 1.0,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

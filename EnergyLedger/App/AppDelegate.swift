@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         NASSyncService.scheduleDailyBackgroundTask()
         NASSyncService.syncPendingDaily()
     }
+
 }
 
 extension AppDelegate: UNUserNotificationCenterDelegate {

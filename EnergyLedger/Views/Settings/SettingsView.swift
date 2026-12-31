@@ -9,6 +9,11 @@ struct SettingsView: View {
             List {
                 Section("自动记账") {
                     NavigationLink {
+                        BackTapSettingsView()
+                    } label: {
+                        Label("轻点背面 2/3 下与灵动岛", systemImage: "hand.tap")
+                    }
+                    NavigationLink {
                         AutoSetupView(settings: settings)
                     } label: {
                         Label("快捷指令与 OCR 测试", systemImage: "bolt.horizontal.circle")
@@ -100,6 +105,11 @@ struct SettingsView: View {
                         AppearanceSettingsView()
                     } label: {
                         Label("浅色 / 深色 / 跟随系统", systemImage: "circle.lefthalf.filled")
+                    }
+                    NavigationLink {
+                        AppIconSettingsView()
+                    } label: {
+                        Label("App 图标（液态玻璃）", systemImage: "app.badge.checkmark")
                     }
                 }
 

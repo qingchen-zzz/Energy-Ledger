@@ -55,7 +55,8 @@ def strip_swift_comments_and_strings(src):
 
 def read_swift_files(root):
     result = {}
-    for base in (os.path.join(root, APP), os.path.join(root, "Tests", "EnergyLedgerTests"),
+    for base in (os.path.join(root, APP), os.path.join(root, "EnergyLedgerWidget"),
+                 os.path.join(root, "Tests", "EnergyLedgerTests"),
                  os.path.join(root, "Tests", "EnergyLedgerUITests")):
         for dirpath, _, names in os.walk(base):
             for name in sorted(names):
@@ -134,7 +135,7 @@ def run_checks(root):
     check("pbxproj mainGroup is a group", model["main_group_id"] in model["groups"])
     check("pbxproj resolved fileRefs non-empty", len(resolved) >= 50, f"resolved={len(resolved)}")
     # 所有 PBXFileReference 对应磁盘文件存在
-    missing = [p for p in resolved.values() if not os.path.exists(os.path.join(root, p)) and not p.endswith(".app") and not p.endswith(".xctest")]
+    missing = [p for p in resolved.values() if not os.path.exists(os.path.join(root, p)) and not p.endswith(".app") and not p.endswith(".appex") and not p.endswith(".xctest")]
     check("pbxproj fileRefs all exist on disk", not missing, str(missing[:5]))
     # PBXBuildFile 全部指向已定义的 fileRef
     dangling = [i for i in model["build_file_refs"] if i not in model["file_refs"]]

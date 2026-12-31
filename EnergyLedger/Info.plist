@@ -106,5 +106,18 @@
 	<array>
 		<string>com.energyledger.nas.daily-sync</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.energyledger.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>energyledger</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
