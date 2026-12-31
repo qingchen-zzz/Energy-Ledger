@@ -3,6 +3,8 @@
 按 Energy 记账的 AI 动作协议模拟真实 API：
 - 用户问「每周 + 饮食/花销」→ 返回正文 + ```json {"actions": [update_plan, plan_stats]}
   plan_stats 的金额从请求里的 recent_transactions 明细真实计算（本周、饮食类）。
+- 用户问含「通知 / 每笔」→ 返回 update_plan（notify_each + match_keywords）+ set_reminder，
+  验证通知规则与每周提醒动作。
 - 用户问「连接」→ 返回「连接成功」（设置页「测试连接」用）。
 - 其他 → 返回兜底提示文本。
 """
@@ -53,6 +55,31 @@ def weekly_food_stats(txs):
 def build_reply(user: str):
     txs = parse_transactions(user)
     today = datetime.date.today()
+    # 通知分支放最前：这类提问也含「每周/饮食」字样，避免被统计分支抢先匹配。
+    if "通知" in user or "每笔" in user:
+        actions = {
+            "actions": [
+                {
+                    "type": "update_plan",
+                    "id": "custom-diet-weekly",
+                    "notify_each": True,
+                    "match_keywords": ["餐饮", "外卖", "奶茶", "咖啡"],
+                },
+                {
+                    "type": "set_reminder",
+                    "plan_id": "custom-diet-weekly",
+                    "weekday": 2,
+                    "hour": 9,
+                    "message": "新的一周开始了，点开看看上周饮食花了多少。",
+                },
+            ]
+        }
+        return (
+            "好的，已给「每周饮食花销」开启每笔通知：以后每笔餐饮/外卖/奶茶/咖啡支出都会提醒你，"
+            "并设置每周一早上 9 点提醒查看上周统计。\n\n```json\n"
+            + json.dumps(actions, ensure_ascii=False)
+            + "\n```"
+        )
     if ("每周" in user or "一周" in user) and ("饮食" in user or "花销" in user or "统计" in user):
         total, count = weekly_food_stats(txs)
         days_left = 7 - today.weekday()
@@ -71,15 +98,35 @@ def build_reply(user: str):
                 {"type": "plan_stats", "plan_id": "custom-diet-weekly", "text": stats},
             ]
         }
-        body = (
+        return (
             f"好的，已为你新增「每周饮食花销」跟进卡片，并按最近账单算了本周结果：饮食支出 ¥{total:.2f}（{count} 笔）。"
             f"之后随时点卡片上的提示词，我就会重新统计。\n\n```json\n"
             + json.dumps(actions, ensure_ascii=False)
             + "\n```"
         )
-        return body
     if "连接" in user:
         return "连接成功"
+    if "新增一笔" in user or ("记一笔" in user):
+        # 端到端验证每笔通知：AI 批量入账走 saveManual → PlanNotificationService.notifyIfMatching。
+        actions = {
+            "actions": [
+                {
+                    "type": "add_transactions",
+                    "transactions": [
+                        {
+                            "amount": "25.00",
+                            "type": "expense",
+                            "merchant": "美团外卖",
+                            "category": "餐饮",
+                            "date": today.isoformat(),
+                            "time": datetime.datetime.now().strftime("%H:%M"),
+                            "remark": "AI 代记 · 通知链路验证",
+                        }
+                    ],
+                }
+            ]
+        }
+        return "好的，已帮你记一笔今天的美团外卖 ¥25.00（餐饮）。\n\n```json\n" + json.dumps(actions, ensure_ascii=False) + "\n```"
     if "少花" in user or "省钱" in user:
         return (
             '{"opportunities": 2, "monthly_saving": 126.5, "summary": "餐饮与奶茶占比最高，压缩后每月约可少花 ¥126.5", '
@@ -118,6 +165,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
         print(f"[mock] question={user[:40]!r}", flush=True)
+        print(f"[mock] reply={content[:80]!r}", flush=True)
 
     def log_message(self, fmt, *args):
         print("[mock]", fmt % args, flush=True)

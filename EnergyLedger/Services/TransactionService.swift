@@ -186,6 +186,7 @@ enum TransactionService {
             if autoEnabled {
                 NotificationService.postAutoBookSuccess(amount: amount, merchant: resolvedMerchant, category: classification.categoryName)
             }
+            PlanNotificationService.notifyIfMatching(tx, context: context)
             checkBudgetAlerts(context: context)
             NotificationCenter.postLedgerDidChange()
             NASSyncService.enqueueNewTransactions([tx], context: context)
@@ -263,6 +264,7 @@ enum TransactionService {
         context.insert(tx)
         try context.save()
         learnIfNeeded(merchant: merchant, categoryID: input.categoryID, apply: input.applyRuleToFuture, context: context)
+        PlanNotificationService.notifyIfMatching(tx, context: context)
         checkBudgetAlerts(context: context)
         NotificationCenter.postLedgerDidChange()
         NASSyncService.enqueueNewTransactions([tx], context: context)

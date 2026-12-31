@@ -22,6 +22,25 @@ struct FollowUpPlanItem: Codable, Identifiable, Equatable {
     var isBuiltin: Bool
     var createdAt: Date
     var updatedAt: Date
+    // MARK: 通知规则（AI 可通过 update_plan / set_reminder 修改；Optional 保证旧 JSON 兼容）
+    /// true = 每笔匹配的支出都发本地通知（如「每次饮食花销都提醒」）。
+    var notifyEachMatched: Bool?
+    /// 匹配的分类名（与 matchKeywords 任一命中即算匹配；与 matchKeywords 均为空时匹配所有支出）。
+    var matchCategoryName: String?
+    /// 匹配的商户关键词列表。
+    var matchKeywords: [String]?
+    /// 周期性提醒；nil = 无提醒。
+    var weeklyReminder: PlanWeeklyReminder?
+}
+
+/// 方案的周期性提醒配置（如「每周一 9 点提醒查看上周饮食花销」）。
+struct PlanWeeklyReminder: Codable, Equatable {
+    /// 1=周日 … 7=周六（与 DateComponents.weekday 一致）。
+    var weekday: Int
+    /// 提醒时刻（0-23）。
+    var hour: Int
+    /// 通知文案（AI 提供或默认）。
+    var message: String
 }
 
 /// 跟进方案卡片的本地存储（UserDefaults JSON，key 版本化便于未来迁移）。

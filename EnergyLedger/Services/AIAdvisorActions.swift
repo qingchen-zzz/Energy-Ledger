@@ -7,14 +7,17 @@ import SwiftData
 /// `parseSingle` 中各加一个分支，UI 无需改动。
 ///
 /// 支持的动作：
-/// - update_plan      创建/更新跟进方案卡片（含攒钱计划、预算守护的说明文案修改）
+/// - update_plan      创建/更新跟进方案卡片（含攒钱计划、预算守护的说明文案修改、通知规则）
 /// - plan_stats       把 AI 的统计/归纳结果写回指定卡片显示
+/// - set_reminder     给方案设置/取消每周定时提醒（如每周一 9 点提醒查看上周统计）
 /// - add_transactions 批量新增账单（单次最多 50 条）
 /// - update_transaction 按 id 修改账单字段
 /// - delete_transactions 按 id 申请批量删除（必须经用户确认后才执行，App 绝不静默删账单）
 enum AIAdvisorAction {
-    case updatePlan(id: String?, title: String?, subtitle: String?, detail: String?, prompt: String?, icon: String?)
+    case updatePlan(id: String?, title: String?, subtitle: String?, detail: String?, prompt: String?, icon: String?,
+                    notifyEach: Bool?, matchCategory: String?, matchKeywords: [String]?)
     case planStats(planID: String, text: String)
+    case setReminder(planID: String, weekday: Int, hour: Int, message: String?)
     case addTransactions([AIBillDraft])
     case updateTransaction(id: UUID, amount: Decimal?, merchant: String?, categoryName: String?, dateText: String?, remark: String?)
     case deleteTransactions(ids: [UUID], reason: String?)
@@ -115,12 +118,20 @@ enum AIAdvisorActionExecutor {
                 subtitle: dict["subtitle"] as? String,
                 detail: dict["detail"] as? String,
                 prompt: dict["prompt"] as? String,
-                icon: dict["icon"] as? String
+                icon: dict["icon"] as? String,
+                notifyEach: (dict["notify_each"] as? NSNumber)?.boolValue,
+                matchCategory: dict["match_category"] as? String,
+                matchKeywords: keywordList(from: dict["match_keywords"])
             )
         case "plan_stats":
             guard let planID = dict["plan_id"] as? String,
                   let text = dict["text"] as? String else { return nil }
             return .planStats(planID: planID, text: text)
+        case "set_reminder":
+            guard let planID = dict["plan_id"] as? String else { return nil }
+            let weekday = (dict["weekday"] as? NSNumber)?.intValue ?? 0
+            let hour = (dict["hour"] as? NSNumber)?.intValue ?? 9
+            return .setReminder(planID: planID, weekday: weekday, hour: hour, message: dict["message"] as? String)
         case "add_transactions":
             guard let list = dict["transactions"] as? [[String: Any]] else { return nil }
             let drafts = list.prefix(maxBatchSize).compactMap(billDraft(from:))
@@ -145,6 +156,22 @@ enum AIAdvisorActionExecutor {
         default:
             return nil
         }
+    }
+
+    /// match_keywords 兼容两种形式：["美团","外卖"] 数组或 "美团,外卖" 逗号分隔字符串。
+    private static func keywordList(from value: Any?) -> [String]? {
+        if let list = value as? [String] {
+            let result = list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            return result.isEmpty ? nil : result
+        }
+        if let text = value as? String {
+            let result = text
+                .split(whereSeparator: { ",，、;； ".contains($0) })
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            return result.isEmpty ? nil : result
+        }
+        return nil
     }
 
     private static func billDraft(from dict: [String: Any]) -> AIBillDraft? {
@@ -196,7 +223,8 @@ enum AIAdvisorActionExecutor {
 
         for action in actions {
             switch action {
-            case .updatePlan(let id, let title, let subtitle, let detail, let prompt, let icon):
+            case .updatePlan(let id, let title, let subtitle, let detail, let prompt, let icon,
+                             let notifyEach, let matchCategory, let matchKeywords):
                 let planID = (id?.trimmingCharacters(in: .whitespaces).isEmpty == false)
                     ? id!.trimmingCharacters(in: .whitespaces)
                     : "custom-\(UUID().uuidString.prefix(8))"
@@ -207,11 +235,14 @@ enum AIAdvisorActionExecutor {
                     if let detail { item.detail = detail }
                     if let prompt { item.prompt = prompt }
                     if let icon { item.icon = icon }
+                    if let notifyEach { item.notifyEachMatched = notifyEach }
+                    if let matchCategory { item.matchCategoryName = matchCategory }
+                    if let matchKeywords { item.matchKeywords = matchKeywords }
                     item.updatedAt = Date()
                     plans[index] = item
                     result.appliedNotes.append("已更新跟进方案「\(item.title)」")
                 } else {
-                    let item = FollowUpPlanItem(
+                    var item = FollowUpPlanItem(
                         id: planID,
                         icon: icon ?? "sparkles",
                         title: title ?? "自定义方案",
@@ -224,10 +255,41 @@ enum AIAdvisorActionExecutor {
                         createdAt: Date(),
                         updatedAt: Date()
                     )
-                    plans.append(item)
-                    result.appliedNotes.append("已创建自定义方案「\(item.title)」")
+                    item.notifyEachMatched = notifyEach
+                    item.matchCategoryName = matchCategory
+                    item.matchKeywords = matchKeywords
+                    // 新建卡片置顶，用户能立刻看到 AI 刚创建的方案。
+                    plans.insert(item, at: 0)
+                    result.appliedNotes.append("已创建自定义方案「\(item.title)」并置顶")
                 }
                 FollowUpPlanStore.save(plans)
+                if notifyEach == true {
+                    // 首次开启每笔通知时提前请求通知授权，避免首条通知静默丢失。
+                    Task { await PlanNotificationService.ensureAuthorization() }
+                }
+
+            case .setReminder(let planID, let weekday, let hour, let message):
+                if let index = plans.firstIndex(where: { $0.id == planID }) {
+                    if weekday <= 0 || weekday > 7 {
+                        plans[index].weeklyReminder = nil
+                        FollowUpPlanStore.save(plans)
+                        Task { await PlanNotificationService.updateWeeklyReminder(for: plans[index]) }
+                        result.appliedNotes.append("已取消「\(plans[index].title)」的定时提醒")
+                    } else {
+                        let weekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+                        plans[index].weeklyReminder = PlanWeeklyReminder(
+                            weekday: weekday,
+                            hour: max(0, min(23, hour)),
+                            message: (message ?? "该看看这期的跟进统计了。").trimmingCharacters(in: .whitespacesAndNewlines)
+                        )
+                        plans[index].updatedAt = Date()
+                        FollowUpPlanStore.save(plans)
+                        Task { await PlanNotificationService.updateWeeklyReminder(for: plans[index]) }
+                        result.appliedNotes.append("已为「\(plans[index].title)」设置每\(weekdayNames[weekday - 1]) \(hour) 点提醒")
+                    }
+                } else {
+                    result.appliedNotes.append("未能找到要设置提醒的方案（id: \(planID)）")
+                }
 
             case .planStats(let planID, let text):
                 if let index = plans.firstIndex(where: { $0.id == planID }) {

@@ -43,6 +43,8 @@ struct AIAdvisorView: View {
     @State private var errorMessage: String?
     @State private var showSettings = false
     @State private var showQuickPrompts = false
+    /// 对话历史 sheet：对话内容不常驻在主列表，点「查看历史」才显示。
+    @State private var showHistorySheet = false
     /// 跟进方案卡片（攒钱计划/预算守护/自定义方案），AI 可通过动作协议修改。
     @State private var planItems: [FollowUpPlanItem] = FollowUpPlanStore.load()
     @State private var showCustomPlanSheet = false
@@ -61,16 +63,18 @@ struct AIAdvisorView: View {
                             .font(.title2.weight(.bold))
                             .foregroundStyle(AppTheme.primaryText)
                         Spacer()
-                        Button {
-                            withAnimation { messages = [] }
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(AppTheme.primaryText)
-                                .frame(width: 32, height: 32)
-                                .background(AppTheme.cardBackground, in: Circle())
+                        if !messages.isEmpty {
+                            Button {
+                                showHistorySheet = true
+                            } label: {
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(AppTheme.primaryText)
+                                    .frame(width: 32, height: 32)
+                                    .background(AppTheme.cardBackground, in: Circle())
+                            }
+                            .accessibilityLabel("查看对话历史")
                         }
-                        .accessibilityLabel("清空对话")
                     }
                     .padding(.horizontal, AppTheme.pagePadding)
 
@@ -80,6 +84,12 @@ struct AIAdvisorView: View {
                         .font(.headline)
                         .foregroundStyle(AppTheme.primaryText)
                         .padding(.horizontal, AppTheme.pagePadding)
+                        .overlay(alignment: .trailing) {
+                            Text("长按卡片可排序")
+                                .font(.caption2)
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .padding(.trailing, AppTheme.pagePadding)
+                        }
 
                     ForEach(planItems) { item in
                         followUpPlanCard(item)
@@ -121,21 +131,15 @@ struct AIAdvisorView: View {
                             .foregroundStyle(AppTheme.expenseRed)
                             .padding(.horizontal, AppTheme.pagePadding)
                     }
-
-                    if busy {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("正在根据账单统计生成建议…")
-                                .font(.caption)
-                                .foregroundStyle(AppTheme.secondaryText)
-                        }
-                        .padding(.horizontal, AppTheme.pagePadding)
-                    }
                 }
                 .padding(.top, 12)
                 .padding(.bottom, 20)
+                // 键盘可被轻易收起：滚动即收 + 点击列表空白处即收。
+                .scrollDismissesKeyboard(.immediately)
+                .onTapGesture { hideKeyboard() }
             }
 
+            latestActivityBar
             composerBar
         }
         .background(AppTheme.appBackground.ignoresSafeArea())
@@ -154,6 +158,39 @@ struct AIAdvisorView: View {
             Button("帮我定一个下个月省钱目标") { ask("帮我定一个下个月省钱目标") }
             Button("按当前节奏月底会超预算吗？") { ask("按当前节奏月底会超预算吗？") }
             Button("取消", role: .cancel) {}
+        }
+        .sheet(isPresented: $showHistorySheet) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if messages.isEmpty {
+                            Text("还没有对话记录。")
+                                .font(.subheadline)
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.top, 60)
+                        } else {
+                            ForEach(messages) { message in
+                                messageBubble(message)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, AppTheme.pagePadding)
+                    .padding(.vertical, 16)
+                }
+                .background(AppTheme.appBackground.ignoresSafeArea())
+                .navigationTitle("对话历史")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("清空", role: .destructive) {
+                            messages = []
+                            showHistorySheet = false
+                        }
+                        .disabled(messages.isEmpty)
+                    }
+                }
+            }
         }
         .alert("确认删除账单", isPresented: deletionAlertBinding, presenting: pendingDeletion) { pending in
             Button("删除 \(pending.pendingDeletion.count) 笔", role: .destructive) {
@@ -208,7 +245,7 @@ struct AIAdvisorView: View {
                                 createdAt: Date(),
                                 updatedAt: Date()
                             )
-                            planItems.append(item)
+                            planItems.insert(item, at: 0)
                             FollowUpPlanStore.save(planItems)
                             showCustomPlanSheet = false
                         }
@@ -366,6 +403,26 @@ struct AIAdvisorView: View {
                     .foregroundStyle(AppTheme.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if item.notifyEachMatched == true || item.weeklyReminder != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    if item.notifyEachMatched == true {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bell.badge")
+                            Text(Self.planNotifyScopeText(item))
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    }
+                    if let reminder = item.weeklyReminder {
+                        HStack(spacing: 4) {
+                            Image(systemName: "clock.badge")
+                            Text("每\(Self.weekdayNames[reminder.weekday - 1]) \(reminder.hour) 点提醒查看跟进统计")
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    }
+                }
+            }
             if let stats = item.statsText, !stats.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
@@ -418,6 +475,51 @@ struct AIAdvisorView: View {
             RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
                 .stroke(AppTheme.separator, lineWidth: 1)
         )
+        .contextMenu {
+            Button {
+                withAnimation { pinPlan(item) }
+            } label: {
+                Label("置顶", systemImage: "arrow.up.to.line")
+            }
+            Button {
+                withAnimation { movePlan(item, offset: -1) }
+            } label: {
+                Label("上移", systemImage: "arrow.up")
+            }
+            Button {
+                withAnimation { movePlan(item, offset: 1) }
+            } label: {
+                Label("下移", systemImage: "arrow.down")
+            }
+            if !item.isBuiltin {
+                Divider()
+                Button(role: .destructive) {
+                    withAnimation {
+                        planItems.removeAll { $0.id == item.id }
+                        FollowUpPlanStore.save(planItems)
+                    }
+                } label: {
+                    Label("删除该方案", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    /// 卡片置顶（排序持久化）。
+    private func pinPlan(_ item: FollowUpPlanItem) {
+        guard let index = planItems.firstIndex(where: { $0.id == item.id }) else { return }
+        planItems.remove(at: index)
+        planItems.insert(item, at: 0)
+        FollowUpPlanStore.save(planItems)
+    }
+
+    /// 卡片上移/下移（offset -1 / +1，排序持久化）。
+    private func movePlan(_ item: FollowUpPlanItem, offset: Int) {
+        guard let index = planItems.firstIndex(where: { $0.id == item.id }) else { return }
+        let target = index + offset
+        guard planItems.indices.contains(target) else { return }
+        planItems.swapAt(index, target)
+        FollowUpPlanStore.save(planItems)
     }
 
     private static let statsFormatter: DateFormatter = {
@@ -426,6 +528,25 @@ struct AIAdvisorView: View {
         f.dateFormat = "M月d日 HH:mm"
         return f
     }()
+
+    /// 1=周日 … 7=周六 的中文简称。
+    static let weekdayNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+
+    /// 每笔通知的匹配范围说明。
+    private static func planNotifyScopeText(_ item: FollowUpPlanItem) -> String {
+        let category = item.matchCategoryName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keywords = (item.matchKeywords ?? []).filter { !$0.isEmpty }
+        if let category, !category.isEmpty, !keywords.isEmpty {
+            return "每笔「\(category)」或含 \(keywords.joined(separator: "/")) 的支出会通知你"
+        }
+        if let category, !category.isEmpty {
+            return "每笔「\(category)」支出会通知你"
+        }
+        if !keywords.isEmpty {
+            return "每笔含 \(keywords.joined(separator: "/")) 的支出会通知你"
+        }
+        return "每笔支出都会通知你"
+    }
 
     private func messageBubble(_ message: AdvisorMessage) -> some View {
         HStack {
@@ -442,6 +563,48 @@ struct AIAdvisorView: View {
                 )
             if message.role == .assistant { Spacer(minLength: 40) }
         }
+    }
+
+    /// 输入条上方的最新动态条：对话内容不常驻主列表，这里只显示一条摘要，点按查看完整历史。
+    @ViewBuilder
+    private var latestActivityBar: some View {
+        if busy || !messages.isEmpty {
+            Button {
+                showHistorySheet = true
+            } label: {
+                HStack(spacing: 8) {
+                    if busy {
+                        ProgressView().controlSize(.small)
+                        Text("AI 正在根据账单思考…")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.secondaryText)
+                    } else {
+                        Image(systemName: "bubble.left.and.bubble.right")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.energyBlue)
+                        Text(messages.last(where: { $0.role == .assistant })?.text ?? "AI 已回复")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Text(messages.isEmpty ? "" : "历史 ›")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.energyBlue)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(AppTheme.cardBackground)
+                // 让整条（含 Spacer 空白区）都可点击打开历史。
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// 点击列表空白处收起键盘。
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var composerBar: some View {
@@ -550,6 +713,11 @@ struct AIAdvisorView: View {
                         }
                     }
                     busy = false
+                    // 兜底：提问先于「AI 省钱方案」生成时（如从首页提问条直接进来），补一次生成，
+                    // 避免 heroCard 一直停留在本地估算星号状态。
+                    if plan == nil, AIAdvisorConfiguration.load().canCall {
+                        generatePlan()
+                    }
                 }
             } catch {
                 await MainActor.run {

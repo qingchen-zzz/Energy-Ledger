@@ -149,14 +149,19 @@ enum AIAdvisorService {
     ## 动作协议
     回答正文之后，如需修改数据或卡片，可附加一个 json 代码块，只含一个对象：
     {"actions": [
-      {"type": "update_plan", "id": "savings|budget|新方案id", "title": "标题", "subtitle": "副标题", "detail": "说明文案", "prompt": "点击开启时发给你的提示词", "icon": "SF Symbol 名或资产图名"},
+      {"type": "update_plan", "id": "savings|budget|新方案id", "title": "标题", "subtitle": "副标题", "detail": "说明文案", "prompt": "点击开启时发给你的提示词", "icon": "SF Symbol 名或资产图名", "notify_each": true, "match_category": "餐饮", "match_keywords": ["美团", "肯德基"]},
       {"type": "plan_stats", "plan_id": "方案id", "text": "要展示在卡片上的统计结果"},
+      {"type": "set_reminder", "plan_id": "方案id", "weekday": 2, "hour": 9, "message": "每周提醒文案"},
       {"type": "add_transactions", "transactions": [{"amount": "26.80", "type": "expense|income|refund", "merchant": "商户", "category": "分类名", "date": "2027-01-01", "time": "10:20", "remark": "备注"}]},
       {"type": "update_transaction", "id": "明细里的 transaction_id", "amount": "15.00", "merchant": "新商户", "category": "新分类", "date": "2027-01-02"},
       {"type": "delete_transactions", "ids": ["transaction_id1", "transaction_id2"], "reason": "删除原因，会展示给用户确认"}
     ]}
     规则：动作字段都是可选的（update_plan 只传要改的字段）；新增账单单次不超过 50 条；
     删除账单永远只是申请，App 会先弹窗让用户确认，绝不静默删除；不需要修改数据时不要输出 actions。
+    通知规则：notify_each=true 表示该方案每笔匹配支出都发本地通知（match_category=分类名、match_keywords=商户关键词，任一命中即通知；两者都不传则所有支出都通知），
+    适合「每次饮食花销都提醒」这类需求；新创建的方案卡片会自动置顶。
+    set_reminder 给方案设置每周定时提醒：weekday 1=周日、2=周一 … 7=周六，hour 为提醒时刻（0-23），weekday 传 0 表示取消该方案提醒；
+    「每周统计」类方案建议同时设置提醒（如周一早上提醒查看上周统计）。
     """
 
     static func decimalString(_ value: Decimal) -> String {
