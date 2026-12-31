@@ -62,6 +62,11 @@ struct RootView: View {
             }
         }
         .onAppear {
+            // 仅模拟器 UI 截图自动化使用：ENERGYLEDGER_UITEST_TAB=0..4 指定初始 Tab，正常启动不生效。
+            if let raw = ProcessInfo.processInfo.environment["ENERGYLEDGER_UITEST_TAB"],
+               let index = Int(raw), let tab = RootTab(rawValue: index) {
+                selection = tab.rawValue
+            }
             settings.bind(context)
             if SecurityService.isAppLockEnabled {
                 locked = true
