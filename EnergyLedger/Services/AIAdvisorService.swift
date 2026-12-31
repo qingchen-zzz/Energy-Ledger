@@ -9,11 +9,29 @@ struct AIAdvisorConfiguration: Equatable {
     var apiKey: String
 
     static func load(defaults: UserDefaults = .standard) -> AIAdvisorConfiguration {
-        AIAdvisorConfiguration(
-            isEnabled: defaults.bool(forKey: AppConfiguration.DefaultsKey.aiAdvisorEnabled),
-            baseURL: defaults.string(forKey: AppConfiguration.DefaultsKey.aiAdvisorBaseURL) ?? "",
-            model: defaults.string(forKey: AppConfiguration.DefaultsKey.aiAdvisorModel) ?? "",
-            apiKey: SecurityService.aiAdvisorAPIKey ?? ""
+        var baseURL = defaults.string(forKey: AppConfiguration.DefaultsKey.aiAdvisorBaseURL) ?? ""
+        var modelName = defaults.string(forKey: AppConfiguration.DefaultsKey.aiAdvisorModel) ?? ""
+        var apiKey = SecurityService.aiAdvisorAPIKey ?? ""
+        var enabled = defaults.bool(forKey: AppConfiguration.DefaultsKey.aiAdvisorEnabled)
+        // 仅模拟器演示使用：ENERGYLEDGER_SIM_AI_BASE / _MODEL / _KEY 全量注入配置（配合本地 mock 接口
+        // 验证动作协议）。simctl spawn defaults write 在 iOS 27 模拟器上写的是设备级 plist，
+        // App 沙盒读不到，所以演示配置必须走环境变量；三项齐全即视为开启。真机编译不含此分支。
+        #if targetEnvironment(simulator)
+        let env = ProcessInfo.processInfo.environment
+        if let value = env["ENERGYLEDGER_SIM_AI_BASE"], !value.isEmpty { baseURL = value }
+        if let value = env["ENERGYLEDGER_SIM_AI_MODEL"], !value.isEmpty { modelName = value }
+        if let value = env["ENERGYLEDGER_SIM_AI_KEY"], !value.isEmpty { apiKey = value }
+        if !(env["ENERGYLEDGER_SIM_AI_BASE"] ?? "").isEmpty,
+           !(env["ENERGYLEDGER_SIM_AI_MODEL"] ?? "").isEmpty,
+           !(env["ENERGYLEDGER_SIM_AI_KEY"] ?? "").isEmpty {
+            enabled = true
+        }
+        #endif
+        return AIAdvisorConfiguration(
+            isEnabled: enabled,
+            baseURL: baseURL,
+            model: modelName,
+            apiKey: apiKey
         )
     }
 

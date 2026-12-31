@@ -120,6 +120,11 @@ struct RootView: View {
                 didHandleTestBackTap = true
                 Task { @MainActor in await BackTapCaptureService.handle(count: count) }
             }
+            // 仅模拟器演示使用：ENERGYLEDGER_SIM_ASK 直递交一条提问（走真实 AI 请求链路），正常启动不生效。
+            if let demoAsk = ProcessInfo.processInfo.environment["ENERGYLEDGER_SIM_ASK"], !demoAsk.isEmpty {
+                selection = RootTab.advisor.rawValue
+                AdvisorQuestionRequest.submit(demoAsk)
+            }
             consumeBackTapEditRequest()
         }
         .onChange(of: scenePhase) { _, phase in

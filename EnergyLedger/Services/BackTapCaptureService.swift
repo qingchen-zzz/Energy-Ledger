@@ -123,9 +123,9 @@ enum BackTapCaptureService {
     }
 
     /// 失败 / 重复 / 未识别等结果的停留时长（秒），短停留不长期占用灵动岛。
-    private static let resultHoldSeconds: TimeInterval = 4
+    private static let resultHoldSeconds: TimeInterval = 6
     /// 识别成功（已入账 / 待补充）的停留时长：展示金额与类型，给用户时间确认并点「修改」。
-    private static let successHoldSeconds: TimeInterval = 15
+    private static let successHoldSeconds: TimeInterval = 10
 
     /// 模拟器演示专用：读取桥接脚本截下的「当前屏幕」图片并立刻删除，避免下次误用旧图。
     /// 真机编译不会包含这段逻辑，真机始终使用快捷指令传入的真实截屏。

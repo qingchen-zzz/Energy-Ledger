@@ -233,10 +233,16 @@ struct AIAdvisorView: View {
         }
     }
 
-    /// 消费首页/预算页递交的提问；正在请求时保留待下次消费。
+    /// 消费首页/预算页递交的提问；正在请求时保留待 1.5 秒后重试，避免问题被丢弃。
     private func consumePendingQuestion() {
         guard let text = AdvisorQuestionRequest.pendingText else { return }
-        guard !busy else { return }
+        guard !busy else {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                consumePendingQuestion()
+            }
+            return
+        }
         AdvisorQuestionRequest.pendingText = nil
         ask(text)
     }
