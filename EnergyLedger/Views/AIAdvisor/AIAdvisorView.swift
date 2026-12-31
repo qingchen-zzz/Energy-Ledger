@@ -456,10 +456,9 @@ struct AIAdvisorView: View {
         categoryTotals: [],
         peakTimeText: nil
     )
-    @State private var plan: SavingsPlan?
-    @State private var planBusy = false
-    @State private var planError: String?
     @State private var showSettings = false
+    /// 点「正在追踪」行打开的方案详情（统计/说明/关闭跟进）。
+    @State private var activePlanDetail: FollowUpPlanItem?
     /// 跟进方案卡片（攒钱计划/预算守护/自定义方案），AI 可通过动作协议修改。
     @State private var planItems: [FollowUpPlanItem] = FollowUpPlanStore.load()
     @State private var showCustomPlanSheet = false
@@ -471,7 +470,7 @@ struct AIAdvisorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Text("帮你跟进")
+                    Text("帮你计划")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(AppTheme.primaryText)
                     Spacer()
@@ -488,31 +487,15 @@ struct AIAdvisorView: View {
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
 
-                // ===== 正在跟进（上方）=====
-                sectionTitle("正在跟进")
-                if aiEnabled {
-                    if let plan {
-                        // 开启 AI 省钱后：蓝色卡片换成绿色的「最新跟进方案」状态卡。
-                        latestPlanCard(plan)
-                            .padding(.horizontal, AppTheme.pagePadding)
-                    } else {
-                        latestPlanPendingCard
-                            .padding(.horizontal, AppTheme.pagePadding)
-                    }
-                } else {
+                // 开启 AI 省钱前显示蓝色引导卡；开启后只保留一行绿色「正在追踪 + 方案名」。
+                if !aiEnabled {
                     heroCard
                 }
-                ForEach(activePlans) { item in
-                    planRow(item, active: true)
-                }
-                if !aiEnabled && activePlans.isEmpty {
-                    Text("还没有正在跟进的方案：开启下方推荐方案，或开启 AI 省钱跟进生成最新方案。")
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .padding(.horizontal, AppTheme.pagePadding)
+                if !activePlans.isEmpty {
+                    activeTrackerRow
                 }
 
-                // ===== 为你推荐（下方，与正在跟进分开展示）=====
+                // ===== 为你推荐 =====
                 if !recommendedPlans.isEmpty {
                     sectionTitle("为你推荐", hint: "长按卡片可排序 · 左滑可删除")
                     ForEach(recommendedPlans) { item in
@@ -537,12 +520,6 @@ struct AIAdvisorView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, AppTheme.pagePadding)
 
-                if let planError {
-                    Text(planError)
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.expenseRed)
-                        .padding(.horizontal, AppTheme.pagePadding)
-                }
             }
             .padding(.top, 12)
             .padding(.bottom, 20)
@@ -610,22 +587,18 @@ struct AIAdvisorView: View {
                 }
             }
         }
+        .sheet(item: $activePlanDetail) { item in
+            NavigationStack {
+                ActivePlanDetailSheet(item: item) {
+                    togglePlan(item, toActive: false)
+                }
+            }
+        }
         .task {
             await reload()
         }
-        .onChange(of: showSettings) { _, showing in
-            // 从设置页开启 AI 回来后：立即生成最新跟进方案（绿色状态卡）。
-            if !showing, plan == nil, AIAdvisorConfiguration.load().canCall, !planBusy {
-                generatePlan()
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .followUpPlansChanged)) { _ in
             planItems = FollowUpPlanStore.load()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .advisorReplyArrived)) { _ in
-            if plan == nil, AIAdvisorConfiguration.load().canCall, !planBusy {
-                generatePlan()
-            }
         }
     }
 
@@ -696,100 +669,23 @@ struct AIAdvisorView: View {
         }
     }
 
-    /// 开启 AI 后的绿色「最新跟进方案」卡：替代原来的蓝色卡片。
-    private func latestPlanCard(_ current: SavingsPlan) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(AppTheme.incomeGreen)
-                    .frame(width: 8, height: 8)
-                Text("最新跟进方案")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppTheme.incomeGreen)
-                Text("跟进中")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(AppTheme.incomeGreen, in: Capsule())
-                Spacer()
-                Button {
-                    generatePlan()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.incomeGreen)
-                        .frame(width: 28, height: 28)
-                }
-                .disabled(planBusy)
-                .accessibilityLabel("重新生成最新跟进方案")
-            }
-            Text("发现 \(current.opportunityCount) 项省钱机会 · 每月预计少花 ¥\(current.estimatedMonthlySaving)")
-                .font(.headline)
+    /// 绿色一行标题：正在追踪 + 正在跟进的方案名（里面什么都不放，点开看详情/关闭）。
+    private var activeTrackerRow: some View {
+        HStack(spacing: 6) {
+            Text("正在追踪")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppTheme.incomeGreen)
+            Text(activePlans.map(\.title).joined(separator: "、"))
+                .font(.subheadline)
                 .foregroundStyle(AppTheme.primaryText)
-            if !current.summary.isEmpty {
-                Text(current.summary)
-                    .font(.subheadline)
-                    .foregroundStyle(AppTheme.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !current.tips.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(current.tips.enumerated()), id: \.offset) { _, tip in
-                        HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: "leaf.fill")
-                                .font(.caption2)
-                                .foregroundStyle(AppTheme.incomeGreen)
-                                .padding(.top, 2)
-                            Text(tip)
-                                .font(.caption)
-                                .foregroundStyle(AppTheme.primaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
-            Text("由 AI 根据\(digest.source) \(digest.transactionCount) 笔支出计算，参考预估，实际效果因人而异。")
-                .font(.caption2)
-                .foregroundStyle(AppTheme.secondaryText)
+            Spacer(minLength: 0)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.incomeGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(AppTheme.incomeGreen.opacity(0.35), lineWidth: 1)
-        )
-    }
-
-    /// 开启 AI 但还没有生成方案时的绿色占位卡。
-    private var latestPlanPendingCard: some View {
-        HStack(spacing: 8) {
-            if planBusy {
-                ProgressView().controlSize(.small)
-                Text("AI 正在生成最新跟进方案…")
-                    .font(.subheadline)
-                    .foregroundStyle(AppTheme.primaryText)
-            } else {
-                Circle().fill(AppTheme.incomeGreen).frame(width: 8, height: 8)
-                Text("还没有最新跟进方案")
-                    .font(.subheadline)
-                    .foregroundStyle(AppTheme.primaryText)
-            }
-            Spacer()
-            if !planBusy {
-                Button("生成") { generatePlan() }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.incomeGreen)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.incomeGreen.opacity(0.10), in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
-                .stroke(AppTheme.incomeGreen.opacity(0.35), lineWidth: 1)
-        )
+        .padding(.horizontal, AppTheme.pagePadding)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture { activePlanDetail = activePlans.first }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("轻点查看方案详情与关闭跟进")
     }
 
     private var heroCard: some View {
@@ -797,7 +693,7 @@ struct AIAdvisorView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.shield.fill")
                     .font(.subheadline.weight(.semibold))
-                Text(plan == nil ? "开启 AI 跟进，自动发现省钱机会" : "发现 \(plan?.opportunityCount ?? 0) 项省钱机会")
+                Text("开启 AI 跟进，自动发现省钱机会")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Image(systemName: "sparkles")
@@ -811,19 +707,15 @@ struct AIAdvisorView: View {
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.88))
                 // 未开启 AI 时显示本地固定比例估算（打星号注明）；开启后由 AI 根据历史账单计算。
-                Text(plan == nil ? "每月预计少花 ¥\(suggestedSaving) *" : "每月预计少花 ¥\(plan?.estimatedMonthlySaving ?? suggestedSaving)")
+                Text("每月预计少花 ¥\(suggestedSaving) *")
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
             }
 
             Button {
-                if !AIAdvisorConfiguration.load().canCall {
-                    showSettings = true
-                } else {
-                    generatePlan()
-                }
+                showSettings = true
             } label: {
-                Text(plan == nil ? "开启 AI 省钱方案" : "重新生成省钱方案")
+                Text("开启 AI 省钱方案")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(Color(uiColor: UIColor { traits in
                         traits.userInterfaceStyle == .dark
@@ -834,11 +726,8 @@ struct AIAdvisorView: View {
                     .padding(.vertical, 11)
                     .background(.white, in: Capsule())
             }
-            .disabled(planBusy)
 
-            Text(plan == nil
-                 ? "* 本地按预算/支出的固定比例估算，仅供参考；开启 AI 后由 AI 根据历史账单计算实际可省金额。"
-                 : "金额由 AI 根据\(digest.source) \(digest.transactionCount) 笔支出计算，参考预估，实际效果因人而异。")
+            Text("* 本地按预算/支出的固定比例估算，仅供参考；开启 AI 后由 AI 根据历史账单计算实际可省金额。")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.78))
         }
@@ -1047,31 +936,6 @@ struct AIAdvisorView: View {
 
     private func reload() async {
         digest = await AIAdvisorService.loadDigest(context: context)
-        if AIAdvisorConfiguration.load().canCall {
-            generatePlan()
-        }
-    }
-
-    private func generatePlan() {
-        guard !planBusy else { return }
-        planBusy = true
-        planError = nil
-        let config = AIAdvisorConfiguration.load()
-        let currentDigest = digest
-        Task {
-            do {
-                let generated = try await AIAdvisorService.generatePlan(digest: currentDigest, config: config)
-                await MainActor.run {
-                    plan = generated
-                    planBusy = false
-                }
-            } catch {
-                await MainActor.run {
-                    planError = error.localizedDescription
-                    planBusy = false
-                }
-            }
-        }
     }
 
     /// 从 AI 回复中剥离动作 JSON 代码块，只展示正文。
@@ -1157,5 +1021,61 @@ private struct SwipeToDeleteCard<Content: View>: View {
     private func close() {
         opened = false
         withAnimation(.snappy(duration: 0.22)) { offset = 0 }
+    }
+}
+
+/// 点「正在追踪」行弹出的方案详情：说明、跟进结果与「关闭跟进」。
+private struct ActivePlanDetailSheet: View {
+    let item: FollowUpPlanItem
+    let onClose: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.title)
+                        .font(.headline)
+                    Text(item.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    if !item.detail.isEmpty {
+                        Text(item.detail)
+                            .font(.subheadline)
+                            .padding(.top, 2)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            if let stats = item.statsText, !stats.isEmpty {
+                Section("跟进结果") {
+                    Text(stats)
+                        .font(.subheadline)
+                    if let date = item.statsUpdatedAt {
+                        Text("更新于 \(date.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
+                }
+            }
+            Section {
+                Button(role: .destructive) {
+                    onClose()
+                    dismiss()
+                } label: {
+                    Text("关闭跟进")
+                        .frame(maxWidth: .infinity)
+                }
+            } footer: {
+                Text("关闭后该方案会回到「为你推荐」，可随时重新开启。")
+            }
+        }
+        .navigationTitle("方案详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("完成") { dismiss() }
+            }
+        }
     }
 }

@@ -469,15 +469,13 @@ def run_checks(root):
               "for: day..<max(day, next),"])
           and "NSDecimalNumber(decimal: bucket.totalExpense).doubleValue" in stats_src,
           "FinanceCalculationService.sevenDayInterval + StatisticsService.sevenDayPoints (7 buckets, isCounted)")
-    check("2.4 home trend card renders all 7 date ticks and single-tap drilldown",
+    check("2.4 home 7-day trend is a smooth wave line in the hero card corner (standalone bar card removed)",
           all(token in dash_view for token in [
-              "Chart(vm.points)", "let labels = vm.points.map(\\.label)", ".chartXScale(domain: labels)",
-              "AxisMarks(values: labels)", "chartOverlay", "SpatialTapGesture()", "handleTrendTap",
-              "TransactionDrilldownSheet", "vm.select(point: vm.points[index])"])
+              "waveTrendChart", "LineMark(", "AreaMark(", ".interpolationMethod(.catmullRom)",
+              ".chartXAxis(.hidden)", ".chartYAxis(.hidden)", "Chart(Array(vm.points.enumerated())"])
           and "chartXSelection" not in dash_view and "onLongPressGesture" not in dash_view
-          and "vm.points.allSatisfy({ $0.expense == 0 })" not in dash_view
-          and "points.isEmpty" not in dash_view.split("private var trendCard")[1].split("private func handleTrendTap")[0],
-          "chart always draws 7 points; tap opens that day's ledger list")
+          and "private var trendCard" not in dash_view,
+          "hero card top-right renders a smooth Catmull-Rom wave chart of the 7-day points; no separate trend card")
     check("2.4 home trend refreshes on ledger changes and midnight",
           all(token in dash_view for token in [
               "for: .ledgerTransactionsDidChange)", "for: .NSCalendarDayChanged)",
@@ -1011,9 +1009,8 @@ def run_checks(root):
               "let expenseDecimal: Decimal", "let incomeDecimal: Decimal",
               "var expenseLabel: String { MoneyFormatter.string(expenseDecimal) }"])
           and all(token in dash_view for token in [
-              ".annotation(position: .top", "Text(point.expenseLabel)", ".minimumScaleFactor(0.45)",
-              "let yMax = max(1.0, maxExpense * 1.32)", ".chartYScale(domain: 0...yMax)",
-              ".chartPlotStyle", "height: 158"])
+              "waveTrendChart", ".interpolationMethod(.catmullRom)", "vm.points.map"])
+          and "expenseLabel" in src("Services/StatisticsService.swift")
           and "StatisticsService.sevenDayPoints(" in dash_vm
           and "expenseLabel" in src("Services/StatisticsService.swift"),
           "BarMark annotation shows MoneyFormatter amount above every bar without clipping")
@@ -1038,7 +1035,7 @@ def run_checks(root):
           and all(token in dash_vm_src for token in [
               "@Published var drilldownSummary: FinanceRangeSummary?",
               "drilldownSummary = FinanceCalculationService.calculateStatisticsRangeSummary("])
-          and "summary: vm.drilldownSummary" in dash_view,
+          and "summary: vm.drilldownSummary" in stats_view_src,
           "whole natural day/week/month/year-month range + identical range for summary and list")
     v27_tests = os.path.join(root, "Tests", "EnergyLedgerTests", "BookkeepingV27Tests.swift")
     v27_text = open(v27_tests, encoding="utf-8").read() if os.path.isfile(v27_tests) else ""

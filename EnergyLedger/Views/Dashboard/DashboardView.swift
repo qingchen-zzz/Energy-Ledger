@@ -8,7 +8,6 @@ struct DashboardView: View {
     var onOpenBudget: () -> Void = {}
     @StateObject private var vm = DashboardViewModel()
     @State private var showSettings = false
-    @State private var showTrendDrilldown = false
     @State private var showMonthlyStatistics = false
 
     private let timeFormatter: DateFormatter = {
@@ -25,7 +24,7 @@ struct DashboardView: View {
                     heroCard
                     // 本月预算只在中间「预算」页展示，首页不再重复放预算卡片。
                     reviewBanner
-                    trendCard
+                    // 7 日趋势已并入本月支出卡右上角的波浪折线，下面全部是账单。
                     HomeBillsSection()
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
@@ -48,14 +47,6 @@ struct DashboardView: View {
             .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
             .sheet(isPresented: $showMonthlyStatistics) {
                 StatisticsView(presentedAsSheet: true)
-            }
-            .sheet(isPresented: $showTrendDrilldown) {
-                TransactionDrilldownSheet(
-                    title: vm.drilldownTitle,
-                    transactions: vm.drilldownTransactions,
-                    categories: vm.categories,
-                    summary: vm.drilldownSummary
-                )
             }
             .refreshable {
                 vm.refresh()
@@ -84,19 +75,15 @@ struct DashboardView: View {
     private var heroCard: some View {
         Button { showMonthlyStatistics = true } label: {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                HStack(alignment: .center) {
                     Text("本月支出")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Label("本月结余 \(MoneyFormatter.string(vm.monthBalance))", systemImage: "chart.line.uptrend.xyaxis")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(vm.monthBalance >= 0 ? AppTheme.incomeGreen : AppTheme.expenseRed)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.secondaryText)
+                    // 原先右上角的「本月结余 ›」换成 7 日消费趋势的圆滑波浪折线。
+                    waveTrendChart
+                        .frame(width: 118, height: 40)
+                        .allowsHitTesting(false)
                 }
                 Text(MoneyFormatter.string(vm.monthExpense))
                     .font(.system(size: 38, weight: .bold, design: .rounded))
@@ -161,95 +148,37 @@ struct DashboardView: View {
         }
     }
 
-    /// 近 7 日消费趋势：始终渲染完整的 7 个自然日（今天 + 前 6 天），无消费日期显示 0，不省略。
-    /// 单击柱形或对应日期区域即打开该日账单列表（SpatialTapGesture，无需长按）。
-    private var trendCard: some View {
-        let maxExpense = vm.points.map(\.expense).max() ?? 0
-        let hasAnyExpense = maxExpense > 0
-        // 为柱顶金额标签预留纵向空间（最高柱上方留出约 32% 余量），避免标签被图表边界裁切
-        let yMax = max(1.0, maxExpense * 1.32)
-        let labels = vm.points.map(\.label)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("近 7 日消费趋势").font(.headline).foregroundStyle(AppTheme.primaryText)
-                Spacer()
-                Text("每日支出（柱顶金额）").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-            }
-            Chart(vm.points) { point in
-                BarMark(x: .value("日期", point.label), y: .value("支出", point.expense))
-                    .foregroundStyle(AppTheme.energyBlue)
-                    .cornerRadius(5)
-                    // 柱子的无障碍标签与柱顶金额标签完全一致（Swift Charts 默认只暴露日期与数值，
-                    // 不会把 annotation 文本放入辅助功能树），VoiceOver 与 UI 测试都会读到「12/24 支出 ¥11.55」
-                    .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
-                    .annotation(position: .top, alignment: .center, spacing: 2) {
-                        // 每根柱子正上方直接显示当天总消费金额（含零消费 ¥0.00），始终可见、无需点击
-                        Text(point.expenseLabel)
-                            .font(.system(size: 8, weight: .semibold, design: .rounded))
-                            .foregroundStyle(point.expenseDecimal > 0 ? AppTheme.primaryText : AppTheme.secondaryText)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.45)
-                            .frame(maxWidth: 46)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel("\(point.label) 支出 \(point.expenseLabel)")
-                    }
-            }
-            .chartXScale(domain: labels)
-            .chartYScale(domain: 0...yMax)
-            .chartPlotStyle { plotArea in
-                plotArea.padding(.top, 2)
-            }
-            .chartXAxis {
-                AxisMarks(values: labels) { value in
-                    AxisValueLabel {
-                        if let label = value.as(String.self) {
-                            Text(label)
-                                .font(.system(size: 10, weight: .medium, design: .rounded))
-                                .foregroundStyle(AppTheme.secondaryText)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                    }
-                }
-            }
-            .chartYAxis { AxisMarks(position: .leading) }
-            .frame(height: 158)
-            .chartOverlay { proxy in
-                GeometryReader { geo in
-                    if let plotAnchor = proxy.plotFrame {
-                        let frame = geo[plotAnchor]
-                        Rectangle()
-                            .fill(.clear)
-                            .contentShape(Rectangle())
-                            .gesture(
-                                SpatialTapGesture()
-                                    .onEnded { value in
-                                        handleTrendTap(at: value.location, in: frame)
-                                    }
-                            )
-                    }
-                }
-            }
-            if !hasAnyExpense {
-                Text("近 7 日暂无消费记录，自动记账或手动记一笔后会显示真实趋势")
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
+    /// 本月卡右上角：近 7 日消费趋势的圆滑波浪折线（Catmull-Rom 曲线 + 淡蓝渐变填充）。
+    private var waveTrendChart: some View {
+        let maxValue = max(vm.points.map(\.expense).max() ?? 0, 1)
+        return Chart(Array(vm.points.enumerated()), id: \.offset) { item in
+            AreaMark(
+                x: .value("日期", item.offset),
+                yStart: .value("支出", 0),
+                yEnd: .value("支出", item.element.expense)
+            )
+            .interpolationMethod(.catmullRom)
+            .foregroundStyle(
+                LinearGradient(
+                    colors: [AppTheme.energyBlue.opacity(0.30), AppTheme.energyBlue.opacity(0.02)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            LineMark(
+                x: .value("日期", item.offset),
+                y: .value("支出", item.element.expense)
+            )
+            .interpolationMethod(.catmullRom)
+            .foregroundStyle(AppTheme.energyBlue)
+            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
-        .padding(16)
-        .glassSurface()
-    }
-
-    /// 单击柱形/日期区域：按横向位置定位到对应自然日并打开当日账单。
-    private func handleTrendTap(at location: CGPoint, in frame: CGRect) {
-        guard !vm.points.isEmpty, frame.width > 0 else { return }
-        let relativeX = min(max(location.x - frame.minX, 0), frame.width - 0.001)
-        let slot = frame.width / CGFloat(vm.points.count)
-        let index = min(vm.points.count - 1, max(0, Int(relativeX / slot)))
-        vm.select(point: vm.points[index])
-        showTrendDrilldown = true
+        .chartXAxis(.hidden)
+        .chartYAxis(.hidden)
+        .chartXScale(domain: 0...max(vm.points.count - 1, 1))
+        .chartYScale(domain: 0...(maxValue * 1.18))
+        .accessibilityLabel("近 7 日消费趋势")
+        .accessibilityValue(vm.points.map { "\($0.label) \($0.expenseLabel)" }.joined(separator: "，"))
     }
 
 }
