@@ -303,7 +303,7 @@ struct BackTapSettingsView: View {
                     Text("iOS 不允许第三方 App 直接监听背板敲击，需通过系统「轻点背面」绑定快捷指令：")
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     Text("1. 打开 iPhone「设置 → 辅助功能 → 触控 → 轻点背面」")
-                    Text("2.「轻点两下」选择快捷指令：截屏 → Energy 记账 · 双击背面截屏记账")
+                    Text("2.「轻点两下」选择快捷指令：截屏 → Energy 记账 · 双击背面截屏记账（截屏动作的输出要连到「付款截图」参数上）")
                     Text("3.「轻点三下」选择快捷指令：Energy 记账 · 三击背面相册记账")
                     Text("4. 若首次使用，先在「快捷指令」App 中新建上述两条快捷指令")
                 }

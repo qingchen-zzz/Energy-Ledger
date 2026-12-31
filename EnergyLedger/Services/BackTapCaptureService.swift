@@ -44,11 +44,12 @@ enum BackTapCaptureService {
             // 双击时读进来走真实 OCR，等价于真机上「截屏 → 传给本动作」的输入。
             data = inbox
         } else {
-            // 真机快捷指令会把「截屏」输出传进来；无图片时使用内置真实账单截图演示完整 OCR 链路。
-            data = UIImage(named: "BackTapSampleReceipt")?.pngData()
+            // 真机快捷指令必须把「截屏」动作的输出接到本动作的「付款截图」参数上。
+            // 缺图时明确提示配置问题，绝不回退到固定样例图——否则每次识别同一张图必然判重复。
+            data = nil
         }
         guard let imageData = data else {
-            update(act, phase: "failed", title: "没有可识别的截图", subtitle: stamp, amountText: "未完成", progress: 0)
+            update(act, phase: "failed", title: "未收到截图 · 请检查快捷指令里截屏参数是否已连接", subtitle: stamp, amountText: "未完成", progress: 0)
             scheduleEnd(act, after: Self.resultHoldSeconds)
             return
         }
