@@ -10,6 +10,7 @@ enum SecurityService {
     private static let appLockAccount = "app_lock_enabled"
     private static let nasSyncTokenAccount = "nas_sync_bearer_token"
     private static let nasSyncPasswordAccount = "nas_sync_webdav_password"
+    private static let aiAdvisorAPIKeyAccount = "ai_advisor_api_key"
 
     private static func baseQuery(account: String) -> [String: Any] {
         [
@@ -114,6 +115,20 @@ enum SecurityService {
             SecItemDelete(baseQuery(account: nasSyncPasswordAccount) as CFDictionary)
         } else {
             setString(trimmed, for: nasSyncPasswordAccount)
+        }
+    }
+
+    /// AI 接口密钥仅存于本机钥匙串，不落入 UserDefaults 或备份文件。
+    static var aiAdvisorAPIKey: String? {
+        string(for: aiAdvisorAPIKeyAccount)
+    }
+
+    static func setAIAdvisorAPIKey(_ key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            SecItemDelete(baseQuery(account: aiAdvisorAPIKeyAccount) as CFDictionary)
+        } else {
+            setString(trimmed, for: aiAdvisorAPIKeyAccount)
         }
     }
 

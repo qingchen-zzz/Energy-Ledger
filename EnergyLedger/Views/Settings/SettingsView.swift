@@ -80,6 +80,11 @@ struct SettingsView: View {
                     } label: {
                         Label("NAS 同步（可选，默认关闭）", systemImage: "server.rack")
                     }
+                    NavigationLink {
+                        AIAdvisorSettingsView()
+                    } label: {
+                        Label("AI 省钱跟进（可选，默认关闭）", systemImage: "sparkles")
+                    }
                 }
 
                 Section("隐私与安全") {

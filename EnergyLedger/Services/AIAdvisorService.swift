@@ -1,0 +1,339 @@
+import Foundation
+import SwiftData
+
+/// AI 省钱跟进配置。默认关闭；只有用户手动填写 OpenAI 兼容接口并开启后才会调用外部 API。
+struct AIAdvisorConfiguration: Equatable {
+    var isEnabled: Bool
+    var baseURL: String
+    var model: String
+    var apiKey: String
+
+    static func load(defaults: UserDefaults = .standard) -> AIAdvisorConfiguration {
+        AIAdvisorConfiguration(
+            isEnabled: defaults.bool(forKey: AppConfiguration.DefaultsKey.aiAdvisorEnabled),
+            baseURL: defaults.string(forKey: AppConfiguration.DefaultsKey.aiAdvisorBaseURL) ?? "",
+            model: defaults.string(forKey: AppConfiguration.DefaultsKey.aiAdvisorModel) ?? "",
+            apiKey: SecurityService.aiAdvisorAPIKey ?? ""
+        )
+    }
+
+    func save(defaults: UserDefaults = .standard) {
+        let url = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelName = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaults.set(isEnabled, forKey: AppConfiguration.DefaultsKey.aiAdvisorEnabled)
+        defaults.set(url, forKey: AppConfiguration.DefaultsKey.aiAdvisorBaseURL)
+        defaults.set(modelName, forKey: AppConfiguration.DefaultsKey.aiAdvisorModel)
+        SecurityService.setAIAdvisorAPIKey(apiKey)
+    }
+
+    var chatCompletionsURL: URL? {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = components.host, !host.isEmpty else { return nil }
+        if scheme == "http" && !AIAdvisorService.isAllowedLocalHost(host) { return nil }
+        var path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if !path.hasSuffix("/chat/completions") {
+            path += "/chat/completions"
+        }
+        components.percentEncodedPath = "/" + path
+        components.percentEncodedQuery = nil
+        components.percentEncodedFragment = nil
+        return components.url
+    }
+
+    var canCall: Bool {
+        isEnabled
+            && chatCompletionsURL != nil
+            && !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// 发给 AI 的支出聚合摘要：只有总额、类别分布与预算，不含商户明细、截图与 OCR 原文。
+struct SpendingDigest {
+    var source: String
+    var periodTitle: String
+    var totalExpense: Decimal
+    var transactionCount: Int
+    var dailyAverage: Decimal
+    var monthlyBudget: Decimal
+    var categoryTotals: [(name: String, amount: Decimal, count: Int)]
+    var peakTimeText: String?
+
+    var summaryJSON: String {
+        var categoryObjects: [[String: Any]] = []
+        for item in categoryTotals.prefix(10) {
+            categoryObjects.append([
+                "category": item.name,
+                "amount": AIAdvisorService.decimalString(item.amount),
+                "transactions": item.count
+            ])
+        }
+        let payload: [String: Any] = [
+            "data_source": source,
+            "period": periodTitle,
+            "total_expense": AIAdvisorService.decimalString(totalExpense),
+            "transaction_count": transactionCount,
+            "daily_average": AIAdvisorService.decimalString(dailyAverage),
+            "monthly_budget": AIAdvisorService.decimalString(monthlyBudget),
+            "peak_time": peakTimeText ?? "",
+            "category_totals": categoryObjects
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
+    }
+}
+
+struct SavingsPlan: Identifiable {
+    let id = UUID()
+    let opportunityCount: Int
+    let estimatedMonthlySaving: String
+    let summary: String
+    let tips: [String]
+}
+
+enum AIAdvisorError: LocalizedError {
+    case notConfigured
+    case invalidURL
+    case http(Int)
+    case invalidResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .notConfigured: return "请先在「设置 → AI 省钱跟进」中开启并填写接口地址、模型与密钥。"
+        case .invalidURL: return "接口地址无效。请填写 https 地址，或本机/局域网的 http 地址，并以 /v1 结尾。"
+        case .http(let code):
+            switch code {
+            case 401, 403: return "AI 接口鉴权失败（\(code)），请检查 API Key。"
+            case 404: return "接口地址不存在（404），请检查 Base URL 是否需要以 /v1 结尾。"
+            case 429: return "请求过于频繁或额度不足（429），请稍后再试。"
+            default: return "AI 接口返回错误（\(code)）。"
+            }
+        case .invalidResponse: return "AI 返回内容格式异常，请重试。"
+        }
+    }
+}
+
+enum AIAdvisorService {
+    private static let systemPrompt = """
+    你是「Energy 记账」的省钱跟进顾问。只依据用户提供的聚合支出统计（JSON）回答，不要臆造未提供的具体交易、商户或时间。
+    用简洁、可执行的简体中文回答，金额单位为人民币（¥），语气温和，不输出 Markdown 代码块标记，不给出投资建议。
+    当用户询问具体省钱计划时，优先指出占比最高的消费类别、可压缩的金额区间与本周可落地的小目标。
+    """
+
+    static func decimalString(_ value: Decimal) -> String {
+        var copy = value
+        return NSDecimalString(&copy, nil)
+    }
+
+    static func isAllowedLocalHost(_ host: String) -> Bool {
+        let lower = host.lowercased()
+        if lower == "localhost" || lower == "127.0.0.1" || lower.hasSuffix(".local") { return true }
+        let parts = lower.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        if parts[0] == 10 { return true }
+        if parts[0] == 192 && parts[1] == 168 { return true }
+        if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
+        return false
+    }
+
+    /// 读取近 30 天支出摘要：优先 NAS 累计 CSV，失败或未配置时回退本机 SwiftData。
+    static func loadDigest(context: ModelContext) async -> SpendingDigest {
+        let budget = FinanceCalculationService.defaultMonthlyBudget()
+        let calendar = Calendar.current
+        let now = Date()
+        let start = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) ?? now
+        let period = "近 30 天"
+
+        if NASSyncConfiguration.load().normalizedDirectoryURL != nil,
+           let rows = try? await NASSyncService.fetchLedgerRowsFromNAS(),
+           !rows.isEmpty {
+            let digest = digestFromCSVRows(rows, start: start, now: now, period: period, budget: budget, source: "NAS 账本")
+            if digest.transactionCount > 0 { return digest }
+        }
+
+        return digestFromLocal(context: context, start: start, now: now, period: period, budget: budget)
+    }
+
+    /// 解析 NAS 累计账本 energy-ledger.csv：tx_id,date,time,amount,type,merchant,category_name,...
+    static func digestFromCSVRows(
+        _ rows: [[String]],
+        start: Date,
+        now: Date,
+        period: String,
+        budget: Decimal,
+        source: String
+    ) -> SpendingDigest {
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let timeFormatter = DateFormatter()
+        timeFormatter.locale = Locale(identifier: "en_US_POSIX")
+        timeFormatter.dateFormat = "HH:mm:ss"
+
+        var totals: [String: (amount: Decimal, count: Int)] = [:]
+        var total: Decimal = 0
+        var count = 0
+        var hours: [Int: Int] = [:]
+
+        for row in rows.dropFirst() where row.count >= 7 {
+            guard row[4] == "expense" else { continue }
+            guard let amount = Decimal(string: row[3].trimmingCharacters(in: .whitespacesAndNewlines)),
+                  amount > 0 else { continue }
+            guard let date = dateFormatter.date(from: row[1].trimmingCharacters(in: .whitespacesAndNewlines)),
+                  date >= start, date <= now else { continue }
+            let category = row[6].trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = category.isEmpty ? "未分类" : category
+            let old = totals[name] ?? (0, 0)
+            totals[name] = (old.amount + amount, old.count + 1)
+            total += amount
+            count += 1
+            let timeText = row[2].trimmingCharacters(in: .whitespacesAndNewlines)
+            if let time = timeFormatter.date(from: timeText) {
+                let hour = Calendar.current.component(.hour, from: time)
+                hours[hour, default: 0] += 1
+            }
+        }
+        let breakdown = totals.map { (name: $0.key, amount: $0.value.amount, count: $0.value.count) }
+            .sorted { $0.amount > $1.amount }
+        let days = max(1, Calendar.current.dateComponents([.day], from: start, to: now).day ?? 30)
+        return SpendingDigest(
+            source: source,
+            periodTitle: period,
+            totalExpense: total,
+            transactionCount: count,
+            dailyAverage: total / Decimal(days),
+            monthlyBudget: budget,
+            categoryTotals: breakdown,
+            peakTimeText: peakHourText(hours)
+        )
+    }
+
+    private static func digestFromLocal(
+        context: ModelContext,
+        start: Date,
+        now: Date,
+        period: String,
+        budget: Decimal
+    ) -> SpendingDigest {
+        let transactions = (try? context.fetch(FetchDescriptor<Transaction>())) ?? []
+        let names = Dictionary(uniqueKeysWithValues: CategoryRepository.fetchAll(in: context).map { ($0.id, $0.name) })
+        var totals: [String: (amount: Decimal, count: Int)] = [:]
+        var total: Decimal = 0
+        var count = 0
+        var hours: [Int: Int] = [:]
+
+        for tx in transactions {
+            guard tx.type == .expense, tx.isCountedForFinance, tx.amount > 0,
+                  tx.status == .posted || tx.status == .refunded,
+                  tx.transactionDate >= start, tx.transactionDate <= now else { continue }
+            let name = tx.categoryID.flatMap { names[$0] } ?? "未分类"
+            let old = totals[name] ?? (0, 0)
+            totals[name] = (old.amount + tx.amount, old.count + 1)
+            total += tx.amount
+            count += 1
+            let hour = Calendar.current.component(.hour, from: tx.transactionDate)
+            hours[hour, default: 0] += 1
+        }
+        let breakdown = totals.map { (name: $0.key, amount: $0.value.amount, count: $0.value.count) }
+            .sorted { $0.amount > $1.amount }
+        let days = max(1, Calendar.current.dateComponents([.day], from: start, to: now).day ?? 30)
+        return SpendingDigest(
+            source: "本机账本",
+            periodTitle: period,
+            totalExpense: total,
+            transactionCount: count,
+            dailyAverage: total / Decimal(days),
+            monthlyBudget: budget,
+            categoryTotals: breakdown,
+            peakTimeText: peakHourText(hours)
+        )
+    }
+
+    private static func peakHourText(_ hours: [Int: Int]) -> String? {
+        guard let peak = hours.max(by: { $0.value < $1.value }), peak.value >= 2 else { return nil }
+        return String(format: "%02d:00-%02d:59 消费最集中", peak.key, peak.key)
+    }
+
+    @discardableResult
+    static func ask(_ question: String, digest: SpendingDigest, config: AIAdvisorConfiguration) async throws -> String {
+        guard config.canCall else { throw AIAdvisorError.notConfigured }
+        guard let url = config.chatCompletionsURL else { throw AIAdvisorError.invalidURL }
+        let userPrompt = "以下是用户的账单聚合统计（JSON）：\n\(digest.summaryJSON)\n\n用户问题：\(question)"
+        return try await requestCompletion(url: url, config: config, userPrompt: userPrompt)
+    }
+
+    static func generatePlan(digest: SpendingDigest, config: AIAdvisorConfiguration) async throws -> SavingsPlan {
+        guard config.canCall else { throw AIAdvisorError.notConfigured }
+        guard let url = config.chatCompletionsURL else { throw AIAdvisorError.invalidURL }
+        let userPrompt = """
+        以下是用户的账单聚合统计（JSON）：
+        \(digest.summaryJSON)
+
+        请据此制定一份省钱计划，并严格只输出一个 JSON 对象，不要输出其他文字或代码块：
+        {"opportunities": 数字, "monthly_saving": 数字, "summary": "一句话总结", "tips": ["建议1", "建议2", "建议3"]}
+        """
+        let text = try await requestCompletion(url: url, config: config, userPrompt: userPrompt)
+        if let plan = parsePlan(text) { return plan }
+        return SavingsPlan(opportunities: 0, estimatedMonthlySaving: "—", summary: text, tips: [])
+    }
+
+    private static func requestCompletion(
+        url: URL,
+        config: AIAdvisorConfiguration,
+        userPrompt: String
+    ) async throws -> String {
+        let body: [String: Any] = [
+            "model": config.model.trimmingCharacters(in: .whitespacesAndNewlines),
+            "messages": [
+                ["role": "system", "content": systemPrompt],
+                ["role": "user", "content": userPrompt]
+            ],
+            "temperature": 0.4,
+            "max_tokens": 800
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 45
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [])
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw AIAdvisorError.http(code) }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let choices = json["choices"] as? [[String: Any]],
+              let first = choices.first,
+              let message = first["message"] as? [String: Any],
+              let content = message["content"] as? String,
+              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AIAdvisorError.invalidResponse
+        }
+        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func parsePlan(_ text: String) -> SavingsPlan? {
+        var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.hasPrefix("```") {
+            cleaned = cleaned.replacingOccurrences(of: "```json", with: "")
+                .replacingOccurrences(of: "```", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard let data = cleaned.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let opportunities = (json["opportunities"] as? NSNumber)?.intValue ?? 0
+        let savingValue = (json["monthly_saving"] as? NSNumber)?.stringValue ?? "—"
+        let summary = json["summary"] as? String ?? ""
+        let tips = (json["tips"] as? [String]) ?? []
+        return SavingsPlan(
+            opportunityCount: opportunities,
+            estimatedMonthlySaving: savingValue,
+            summary: summary,
+            tips: tips
+        )
+    }
+}

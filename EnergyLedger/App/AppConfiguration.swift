@@ -36,6 +36,10 @@ enum AppConfiguration {
         static let nasSyncEnabled = "nas_sync_enabled"
         static let nasSyncEndpoint = "nas_sync_endpoint"
         static let nasSyncUsername = "nas_sync_username"
+        /// AI 省钱跟进：默认关闭，仅用户配置 OpenAI 兼容接口后才会把聚合支出摘要发给 AI
+        static let aiAdvisorEnabled = "ai_advisor_enabled"
+        static let aiAdvisorBaseURL = "ai_advisor_base_url"
+        static let aiAdvisorModel = "ai_advisor_model"
     }
 
     /// 通知标识符

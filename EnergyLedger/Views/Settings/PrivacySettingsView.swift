@@ -21,7 +21,10 @@ struct PrivacySettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("本地优先架构")
                         .font(.subheadline.weight(.medium))
-                    Text("OCR 与分类完全在本机进行，默认不联网、不上传截图；成功入账后不保留原始截图；待处理截图以 AES-256-GCM 加密保存。仅当你在设置中手动开启「NAS 同步」后，新增账单才会每天定时合并为结构化摘要（金额、具体时间、类别、商户等），通过 WebDAV 上传到你自己局域网的 NAS，不上传截图与 OCR 原文；密码存于本机钥匙串。")
+                    Text("OCR 与分类完全在本机进行，默认不联网、不上传截图；成功入账后不保留原始截图；待处理截图以 AES-256-GCM 加密保存。仅当你在设置中手动开启「NAS 同步」后，新增账单才会每天定时合并为结构化摘要（金额、具体时间、类别、商户等），通过 WebDAV 上传到你的 NAS（支持 FN Connect 远程），不上传截图与 OCR 原文；密码存于本机钥匙串。")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    Text("AI 省钱跟进默认关闭。仅当你自行填写 OpenAI 兼容接口并开启后，App 才会把近 30 天支出的聚合统计（总额、类别分布、日均、预算）发送给你指定的 AI 服务，用于生成省钱计划与回答提问；不发送截图、OCR 原文与商户明细，API Key 仅存于本机钥匙串。")
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
                 }

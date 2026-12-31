@@ -221,6 +221,20 @@ enum NASSyncService {
         persist([])
     }
 
+    /// 供 AI 省钱跟进读取 NAS 累计账本（energy-ledger.csv）。返回原始 CSV 行，调用方负责聚合统计。
+    static func fetchLedgerRowsFromNAS() async throws -> [[String]] {
+        let config = NASSyncConfiguration.load()
+        guard let directory = config.normalizedDirectoryURL else { throw NASSyncError.http(-1) }
+        let csvURL = directory.appendingPathComponent("energy-ledger.csv")
+        let request = webDAVRequest("GET", csvURL, config: config)
+        let (data, response) = try await urlSession.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw NASSyncError.http(-1) }
+        if http.statusCode == 404 { return [] }
+        guard (200..<300).contains(http.statusCode) else { throw NASSyncError.http(http.statusCode) }
+        let text = String(data: data, encoding: .utf8) ?? ""
+        return parseCSVRows(text)
+    }
+
     /// 兼容旧调用名：执行一次每日批量同步。
     static func flush() {
         syncPendingDaily()

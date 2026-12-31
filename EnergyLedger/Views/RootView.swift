@@ -36,6 +36,10 @@ struct RootView: View {
             BudgetView()
                 .tabItem { Label(RootTab.budget.title, systemImage: RootTab.budget.icon) }
                 .tag(RootTab.budget.rawValue)
+
+            AIAdvisorView()
+                .tabItem { Label(RootTab.advisor.title, systemImage: RootTab.advisor.icon) }
+                .tag(RootTab.advisor.rawValue)
         }
         .tint(AppTheme.energyBlue)
         .preferredColorScheme(preferredScheme)
@@ -78,6 +82,7 @@ private enum RootTab: Int, CaseIterable, Identifiable {
     case bills = 1
     case statistics = 2
     case budget = 3
+    case advisor = 4
 
     var id: Int { rawValue }
     var title: String {
@@ -86,6 +91,7 @@ private enum RootTab: Int, CaseIterable, Identifiable {
         case .bills: return "账单"
         case .statistics: return "统计"
         case .budget: return "预算"
+        case .advisor: return "跟进"
         }
     }
     var icon: String {
@@ -94,6 +100,7 @@ private enum RootTab: Int, CaseIterable, Identifiable {
         case .bills: return "list.bullet.rectangle"
         case .statistics: return "chart.bar.xaxis"
         case .budget: return "gauge.with.dots.needle.50percent"
+        case .advisor: return "target"
         }
     }
 }
