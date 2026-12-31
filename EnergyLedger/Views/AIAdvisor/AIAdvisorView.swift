@@ -1,6 +1,18 @@
 import SwiftUI
 import SwiftData
 
+/// 跨页面提问递交：首页/预算页的全局提问条把问题递交给「帮你跟进」页处理。
+/// 使用静态 pendingText 保证目标 Tab 懒加载创建后仍能取到问题（通知只是唤醒信号）。
+enum AdvisorQuestionRequest {
+    static let notification = Notification.Name("com.energyledger.advisor.question")
+    static var pendingText: String?
+
+    static func submit(_ text: String) {
+        pendingText = text
+        NotificationCenter.default.post(name: notification, object: nil)
+    }
+}
+
 private struct AdvisorMessage: Identifiable {
     enum Role { case user, assistant }
     let id = UUID()
@@ -61,7 +73,7 @@ struct AIAdvisorView: View {
                         .padding(.horizontal, AppTheme.pagePadding)
 
                     recommendationCard(
-                        icon: "🐷",
+                        icon: "SavingsMascot",
                         title: "攒钱计划",
                         subtitle: "持续跟进 · 离目标更近一点",
                         description: "跟着你的攒钱计划，提醒该存的钱、跟进实际进度；进度落后时，一起想想怎么赶上。",
@@ -70,7 +82,7 @@ struct AIAdvisorView: View {
                     .padding(.horizontal, AppTheme.pagePadding)
 
                     recommendationCard(
-                        icon: "💰",
+                        icon: "BudgetGuardMascot",
                         title: "预算守护",
                         subtitle: "持续守护 · 开支更有计划",
                         description: "跟进这个账本的预算和支出，结合剩余时间与必要开销，帮你调整花钱节奏，尽量避免超支。",
@@ -139,7 +151,19 @@ struct AIAdvisorView: View {
         }
         .task {
             await reload()
+            consumePendingQuestion()
         }
+        .onReceive(NotificationCenter.default.publisher(for: AdvisorQuestionRequest.notification)) { _ in
+            consumePendingQuestion()
+        }
+    }
+
+    /// 消费首页/预算页递交的提问；正在请求时保留待下次消费。
+    private func consumePendingQuestion() {
+        guard let text = AdvisorQuestionRequest.pendingText else { return }
+        guard !busy else { return }
+        AdvisorQuestionRequest.pendingText = nil
+        ask(text)
     }
 
     private var heroCard: some View {
@@ -219,10 +243,12 @@ struct AIAdvisorView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Text(icon)
-                    .font(.title2)
+                Image(icon)
+                    .resizable()
+                    .scaledToFill()
                     .frame(width: 38, height: 38)
-                    .background(AppTheme.energyBlueSoft, in: Circle())
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(AppTheme.separator, lineWidth: 0.5))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.headline)

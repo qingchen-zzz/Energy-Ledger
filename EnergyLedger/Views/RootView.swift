@@ -11,6 +11,8 @@ struct RootView: View {
     @State private var showBackTapAlbum = false
     @State private var editingLast: Transaction?
     @State private var didHandleTestBackTap = false
+    @State private var advisorDraft = ""
+    @StateObject private var advisorVoice = VoiceRecognitionService()
     @AppStorage(AppConfiguration.DefaultsKey.appearance) private var appearance = "system"
 
     private var preferredScheme: ColorScheme? {
@@ -28,6 +30,11 @@ struct RootView: View {
         // 账单按日期整合在首页，统计整合在首页「本月支出」卡片弹出的收支构成页。
         TabView(selection: $selection) {
             DashboardView(settings: settings, onOpenBudget: { selection = RootTab.budget.rawValue })
+                .safeAreaInset(edge: .bottom) {
+                    // 提问入口全局可见：首页/预算页底部显示（tab bar 上方），
+                    // 发送后递交并切到「帮你跟进」；跟进页自带完整输入条，不重复显示。
+                    globalAdvisorBar
+                }
                 .tabItem {
                     Image(systemName: RootTab.home.icon)
                         .accessibilityLabel(RootTab.home.title)
@@ -35,6 +42,9 @@ struct RootView: View {
                 .tag(RootTab.home.rawValue)
 
             BudgetView()
+                .safeAreaInset(edge: .bottom) {
+                    globalAdvisorBar
+                }
                 .tabItem {
                     Image(systemName: RootTab.budget.icon)
                         .accessibilityLabel(RootTab.budget.title)
@@ -127,6 +137,70 @@ struct RootView: View {
         if let latest = try? context.fetch(descriptor).first {
             editingLast = latest
         }
+    }
+
+    /// 全局提问条：与「帮你跟进」页输入条同款样式，首页/预算页底部常驻。
+    private var globalAdvisorBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                selection = RootTab.advisor.rawValue
+            } label: {
+                Image(systemName: "plus.circle")
+                    .font(.title2)
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+            .accessibilityLabel("打开跟进页")
+            HStack(spacing: 6) {
+                TextField("想让 Energy 帮你做什么？", text: $advisorDraft)
+                    .font(.subheadline)
+                    .submitLabel(.send)
+                    .onSubmit(submitAdvisorQuestion)
+                Button {
+                    if advisorVoice.isRecording {
+                        advisorVoice.stop()
+                    } else {
+                        advisorVoice.start()
+                    }
+                } label: {
+                    Image(systemName: advisorVoice.isRecording ? "mic.fill" : "mic")
+                        .foregroundStyle(advisorVoice.isRecording ? AppTheme.expenseRed : AppTheme.secondaryText)
+                }
+                .accessibilityLabel(advisorVoice.isRecording ? "停止语音输入" : "语音输入")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(AppTheme.cardBackground, in: Capsule())
+            .overlay(Capsule().stroke(AppTheme.separator, lineWidth: 1))
+
+            Button {
+                submitAdvisorQuestion()
+            } label: {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(advisorDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? AppTheme.secondaryText : AppTheme.energyBlue)
+            }
+            .disabled(advisorDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("发送提问")
+        }
+        .padding(.horizontal, AppTheme.pagePadding)
+        .padding(.vertical, 10)
+        .background(AppTheme.appBackground)
+        .onAppear {
+            advisorVoice.onFinish = { text in
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    advisorDraft = text
+                }
+            }
+        }
+    }
+
+    /// 提交全局提问：递交并切到「帮你跟进」页，由其调用 AI 处理。
+    private func submitAdvisorQuestion() {
+        let text = advisorDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        advisorDraft = ""
+        AdvisorQuestionRequest.submit(text)
+        selection = RootTab.advisor.rawValue
     }
 }
 
