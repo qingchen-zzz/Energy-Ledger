@@ -88,9 +88,9 @@ jobs:
           print(f"INFO target {device} / iOS {major}", flush=True)
           BUNDLE = "com.energyledger.app"
 
-          def run(args, timeout=120):
+          def run(args, timeout=120, extra_env=None):
               try:
-                  p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+                  p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=extra_env)
                   out = (p.stdout or p.stderr or "").strip().replace("\n", " ")[:220]
                   print(f"$ {' '.join(args[-4:])} -> rc={p.returncode} {out}", flush=True)
                   return p.returncode, p.stdout or ""
@@ -104,8 +104,12 @@ jobs:
 
           def start(extra_env=(), wait=5):
               run(["xcrun", "simctl", "terminate", udid, BUNDLE], timeout=60)
+              launch_env = dict(os.environ)
+              for item in extra_env:
+                  key, _, value = str(item).partition("=")
+                  launch_env["SIMCTL_CHILD_" + key] = value
               for attempt in range(1, 6):
-                  rc, _ = run(["xcrun", "simctl", "launch", udid, BUNDLE] + list(extra_env), timeout=50)
+                  rc, _ = run(["xcrun", "simctl", "launch", udid, BUNDLE], timeout=50, extra_env=launch_env)
                   if rc == 0:
                       time.sleep(wait)
                       return True
