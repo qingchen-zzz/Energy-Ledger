@@ -265,31 +265,30 @@ def run_checks(root):
                 return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
 
             corners = [_px(20, 20), _px(w - 21, 20), _px(20, h - 21), _px(w - 21, h - 21)]
-            glass_corners = all(c[2] >= 240 and c[2] - c[0] >= 40 and 170 <= c[0] <= 220 for c in corners)
-            corner_lum = sum(_lum(c) for c in corners) / 4.0
-            center = _px(w // 2, h // 2)
-            center_lum = _lum(center)
-            center_blue = center[2] >= 240 and center[2] - center[0] >= 80 and 40 <= center[0] <= 120
-            bright = pure_white = total = 0
+            # 2.8 图标：Q 版蓝发鲸鱼女仆抱金币插画，白底四角浅色不透明；左侧金币呈暖金色、右上方头发呈饱和蓝。
+            light_corners = all(min(c) >= 235 for c in corners)
+            gold = blue = total = 0
             for yy in range(0, h, 8):
                 for xx in range(0, w, 8):
                     total += 1
-                    p = _px(xx, yy)
-                    if _lum(p) >= 205:
-                        bright += 1
-                    if p[0] >= 250 and p[1] >= 250 and p[2] >= 250:
-                        pure_white += 1
-            frac = bright / total
-            white_frac = pure_white / total
-            icon_pixels_ok = (h == w and glass_corners and center_blue
-                              and corner_lum >= center_lum + 35
-                              and 0.12 <= frac <= 0.45 and white_frac <= 0.05)
-            icon_pixel_detail = (f"glass_corners={glass_corners} center_blue={center_blue} "
-                                 f"center_lum={center_lum:.1f} corner_lum={corner_lum:.1f} "
-                                 f"bright_frac={frac:.3f} white_frac={white_frac:.3f}")
+                    r, g, b = _px(xx, yy)
+                    if r >= 200 and g >= 140 and b <= 120:
+                        gold += 1
+                    if b >= 140 and b - r >= 60 and b - g >= 20:
+                        blue += 1
+            gold_frac = gold / total if total else 0.0
+            blue_frac = blue / total if total else 0.0
+            coin_px = _px(180, 470)
+            hair_px = _px(640, 250)
+            coin_gold = coin_px[0] >= 200 and coin_px[1] >= 160 and coin_px[2] <= 140
+            hair_blue = hair_px[2] >= 140 and hair_px[2] - hair_px[0] >= 60
+            icon_pixels_ok = (h == w and light_corners and coin_gold and hair_blue
+                              and 0.05 <= gold_frac <= 0.30 and 0.05 <= blue_frac <= 0.35)
+            icon_pixel_detail = (f"light_corners={light_corners} coin_gold={coin_gold} hair_blue={hair_blue} "
+                                 f"gold_frac={gold_frac:.3f} blue_frac={blue_frac:.3f}")
         except Exception as exc:  # pragma: no cover - defensive for malformed PNG
             icon_pixel_detail = f"decode failed: {exc}"
-    check("2.5 AppIcon pixels are the provided glass ¥ release asset (cyan glass corners, saturated blue center)",
+    check("2.8 AppIcon pixels are the chibi whale-maid hugging a gold ¥ coin asset (light corners, gold coin left, blue hair)",
           icon_pixels_ok, icon_pixel_detail)
     plists_ok = True
     for rel in [f"{APP}/Info.plist", f"{APP}/EnergyLedger.entitlements", f"{APP}/Resources/PrivacyInfo.xcprivacy"]:
