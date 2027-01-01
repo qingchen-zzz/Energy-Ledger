@@ -261,7 +261,7 @@ struct AdvisorChatOverlay: View {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles")
                     .foregroundStyle(AppTheme.energyBlue)
-                Text("Energy 助手")
+                Text("大肥鱼助手")
                     .font(.headline)
                     .foregroundStyle(AppTheme.primaryText)
                 Spacer()
@@ -297,7 +297,7 @@ struct AdvisorChatOverlay: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if chat.messages.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("嗨，我是 Energy 助手")
+                            Text("嗨，我是大肥鱼助手")
                                 .font(.subheadline.weight(.semibold))
                             Text("可以直接问我省钱建议；点左下角 ＋ 还能发账单图或普通图片给我看，账单会自动入账。")
                                 .font(.caption)

@@ -826,7 +826,7 @@ def run_checks(root):
           "duplicate-id / invalid amount / missing attachment / checksum / version errors")
     check("2.5 backup & restore UI wired into Settings with export/import document pickers",
           all(token in settings_view for token in [
-              'Section("数据管理")', "BackupRestoreView(settings: settings)",
+              'Section("数据与安全")', "BackupRestoreView(settings: settings)",
               "DataTransferView(settings: settings)", 'Label("备份与恢复"'])
           and "BackupRestoreView(settings: settings)" in privacy_view
           and "BackupRestoreView(settings: settings)" in data_transfer_view

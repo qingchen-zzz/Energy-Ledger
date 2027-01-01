@@ -23,7 +23,8 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
+                    dashboardHeader
                     heroSection
                     // 本月预算只在中间「预算」页展示，首页不再重复放预算卡片。
                     reviewBanner
@@ -31,22 +32,12 @@ struct DashboardView: View {
                     HomeBillsSection(onAskAdvisor: onAskAdvisor)
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
-                .padding(.top, 0)
+                .padding(.top, 4)
                 .padding(.bottom, 28)
             }
             .scrollDismissesKeyboard(.immediately)
             .background(AppTheme.appBackground.ignoresSafeArea())
-            .navigationTitle(AppConfiguration.appName)
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: {
-                        Image(systemName: "gearshape")
-                            .foregroundStyle(AppTheme.energyBlue)
-                    }
-                    .accessibilityLabel("设置")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showSettings) { SettingsView(settings: settings) }
             .sheet(isPresented: $showMonthlyStatistics) {
                 StatisticsView(presentedAsSheet: true)
@@ -72,6 +63,28 @@ struct DashboardView: View {
                 if phase == .active { vm.refresh() }
             }
         }
+    }
+
+    /// 自定义首页标题：圆润可爱的圆体大标题 + 玻璃设置按钮（替代系统大标题）。
+    private var dashboardHeader: some View {
+        HStack(alignment: .center) {
+            Text(AppConfiguration.appName)
+                .font(.system(size: 30, weight: .heavy, design: .rounded))
+                .foregroundStyle(AppTheme.primaryText)
+            Spacer()
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.energyBlue)
+                    .frame(width: 36, height: 36)
+                    .glassSurface(cornerRadius: 14)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设置")
+        }
+        .padding(.top, 6)
     }
 
     /// 首页头部：fatfish 吉祥物压在月支出卡上沿 + 卡片 + 贴边的预算副卡条。
@@ -425,7 +438,7 @@ private struct HomeBillsSection: View {
                 } label: {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Energy 助手")
+                            Text("大肥鱼助手")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(AppTheme.energyBlue)
                             Text(insight.text)
@@ -444,7 +457,7 @@ private struct HomeBillsSection: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("问问 Energy 助手：\(insight.text)")
+                .accessibilityLabel("问问大肥鱼助手：\(insight.text)")
             }
         }
         .padding(16)

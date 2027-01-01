@@ -7,7 +7,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("自动记账") {
+                Section("记账与识别") {
                     NavigationLink {
                         BackTapSettingsView()
                     } label: {
@@ -18,17 +18,6 @@ struct SettingsView: View {
                     } label: {
                         Label("快捷指令与 OCR 测试", systemImage: "bolt.horizontal.circle")
                     }
-                    // 2.2：识别到有效金额即直接入账，不受此开关限制；开关仅控制入账成功通知。
-                    Toggle("入账成功后发送通知", isOn: $autoBookEnabled)
-                    NavigationLink {
-                        ReviewCenterView(settings: settings)
-                    } label: {
-                        Label("待核实账单", systemImage: "exclamationmark.triangle")
-                            .badge(settings.pendingCount)
-                    }
-                }
-
-                Section("账单管理") {
                     NavigationLink {
                         CategorySettingsView()
                     } label: {
@@ -40,9 +29,38 @@ struct SettingsView: View {
                         Label("商户规则与学习记录", systemImage: "building.2")
                     }
                     NavigationLink {
-                        ExcelImportView()
+                        ReviewCenterView(settings: settings)
                     } label: {
-                        Label("导入 Excel 账单", systemImage: "tablecells")
+                        Label("待核实账单", systemImage: "exclamationmark.triangle")
+                            .badge(settings.pendingCount)
+                    }
+                }
+
+                Section("自动化与提醒") {
+                    // 2.2：识别到有效金额即直接入账，不受此开关限制；开关仅控制入账成功通知。
+                    Toggle("入账成功后发送通知", isOn: $autoBookEnabled)
+                    NavigationLink {
+                        BudgetPreferencesView()
+                    } label: {
+                        Label("默认月预算与提醒阈值", systemImage: "gauge.with.dots.needle.50percent")
+                    }
+                    NavigationLink {
+                        NotificationSettingsView()
+                    } label: {
+                        Label("预算与消费提醒", systemImage: "bell")
+                    }
+                    NavigationLink {
+                        AIAdvisorSettingsView()
+                    } label: {
+                        Label("AI 省钱跟进", systemImage: "sparkles")
+                    }
+                }
+
+                Section("数据与安全") {
+                    NavigationLink {
+                        DataTransferView(settings: settings)
+                    } label: {
+                        Label("导入账单（Excel / CSV）与导入记录", systemImage: "arrow.left.arrow.right")
                     }
                     Picker("默认货币", selection: Binding(
                         get: { UserDefaults.standard.string(forKey: AppConfiguration.DefaultsKey.currency) ?? "CNY" },
@@ -54,45 +72,16 @@ struct SettingsView: View {
                         Text("港币 HK$ (HKD)").tag("HKD")
                         Text("日元 ¥ (JPY)").tag("JPY")
                     }
-                }
-
-                Section("预算管理") {
-                    NavigationLink {
-                        BudgetPreferencesView()
-                    } label: {
-                        Label("默认月预算与提醒阈值", systemImage: "gauge.with.dots.needle.50percent")
-                    }
-                    NavigationLink {
-                        NotificationSettingsView()
-                    } label: {
-                        Label("预算与消费提醒", systemImage: "bell")
-                    }
-                }
-
-                Section("数据管理") {
                     NavigationLink {
                         BackupRestoreView(settings: settings)
                     } label: {
                         Label("备份与恢复", systemImage: "externaldrive.badge.timemachine")
                     }
                     NavigationLink {
-                        DataTransferView(settings: settings)
-                    } label: {
-                        Label("导入 Excel / CSV 与导入记录", systemImage: "arrow.left.arrow.right")
-                    }
-                    NavigationLink {
                         NASSyncSettingsView()
                     } label: {
-                        Label("NAS 同步（可选，默认关闭）", systemImage: "server.rack")
+                        Label("NAS 同步", systemImage: "server.rack")
                     }
-                    NavigationLink {
-                        AIAdvisorSettingsView()
-                    } label: {
-                        Label("AI 省钱跟进（可选，默认关闭）", systemImage: "sparkles")
-                    }
-                }
-
-                Section("隐私与安全") {
                     NavigationLink {
                         PrivacySettingsView(settings: settings)
                     } label: {
@@ -100,7 +89,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("外观") {
+                Section("偏好设置") {
                     NavigationLink {
                         AppearanceSettingsView()
                     } label: {

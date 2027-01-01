@@ -2,8 +2,8 @@ import Foundation
 
 /// 全局常量与运行阈值。所有金额计算使用 Decimal；Double 仅用于置信度与图表坐标。
 enum AppConfiguration {
-    static let appName = "fatfish记账"
-    static let englishName = "Energy Ledger"
+    static let appName = "FatFish 记账"
+    static let englishName = "FatFish"
     static let storeName = "EnergyLedger"
     static let defaultCurrency = "CNY"
 
