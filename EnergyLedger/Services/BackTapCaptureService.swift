@@ -55,7 +55,7 @@ enum BackTapCaptureService {
                    alert: "未收到截图，请检查快捷指令里「截取屏幕」的输出是否接到「付款截图」参数。")
             scheduleEnd(act, after: Self.resultHoldSeconds)
             // 灵动岛可能被其他 App 的实时活动占用而看不到，用系统通知兜底提示结果。
-            sendNotification(title: "Energy 记账", body: "未收到截图，请检查快捷指令里「截取屏幕」的输出是否接到「付款截图」参数。")
+            sendNotification(title: "fatfish记账", body: "未收到截图，请检查快捷指令里「截取屏幕」的输出是否接到「付款截图」参数。")
             return "未收到截图，请在快捷指令里把「截取屏幕」的输出接到本动作的「付款截图」参数。"
         }
 
@@ -98,7 +98,7 @@ enum BackTapCaptureService {
             update(act, phase: phase, title: title, subtitle: stamp, categoryText: categoryText, amountText: amount, progress: progress, alert: alertText)
             NotificationCenter.default.post(name: Self.toastNotification, object: outcome.summary)
             NotificationCenter.postLedgerDidChange()
-            sendNotification(title: "Energy 记账", body: outcome.summary)
+            sendNotification(title: "fatfish记账", body: outcome.summary)
             // 识别成功（已入账/待补充）保留 15 秒：展示金额与类型，期间可点「修改」改错；
             // 失败/重复等状态仍为短停留。期间也可点「关闭」立即收起。
             let hold: TimeInterval = (phase == "saved" || phase == "review") ? Self.successHoldSeconds : Self.resultHoldSeconds
@@ -108,7 +108,7 @@ enum BackTapCaptureService {
             update(act, phase: "failed", title: "未识别到可记账内容，本次未新增记录", subtitle: stamp, amountText: "未入账", progress: 0,
                    alert: "未识别到可记账内容，本次未新增记录")
             scheduleEnd(act, after: Self.resultHoldSeconds)
-            sendNotification(title: "Energy 记账", body: "识别失败，未自动入账：\(error.localizedDescription)")
+            sendNotification(title: "fatfish记账", body: "识别失败，未自动入账：\(error.localizedDescription)")
             return "识别失败，未自动入账：\(error.localizedDescription)"
         }
     }
@@ -127,7 +127,7 @@ enum BackTapCaptureService {
         )
         NotificationCenter.default.post(name: Self.openAlbumNotification, object: nil)
         NotificationCenter.default.post(name: Self.toastNotification, object: "三击背面 · 已打开相册识别")
-        sendNotification(title: "Energy 记账", body: "三击背面已触发，请选择账单截图")
+        sendNotification(title: "fatfish记账", body: "三击背面已触发，请选择账单截图")
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         update(act, phase: "review", title: "等待选择账单截图 · 选好后自动入账", subtitle: stamp, amountText: "相册", progress: 0.7)
         scheduleEnd(act, after: 6)

@@ -103,7 +103,7 @@ enum BackTapLiveActivity {
                 // 带 alert 更新：系统会把灵动岛短暂展开并弹出横幅（结果出来时的“弹出”靠它；
                 // 只更新内容时灵动岛多数时候只是角落的小圆环，看不见文案）。
                 let configuration = AlertConfiguration(
-                    title: LocalizedStringResource(stringLiteral: "Energy 记账"),
+                    title: LocalizedStringResource(stringLiteral: "fatfish记账"),
                     body: LocalizedStringResource(stringLiteral: alert),
                     sound: .default
                 )

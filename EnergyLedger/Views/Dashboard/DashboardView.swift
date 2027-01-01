@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import Charts
 
 struct DashboardView: View {
@@ -11,8 +12,6 @@ struct DashboardView: View {
     @StateObject private var vm = DashboardViewModel()
     @State private var showSettings = false
     @State private var showMonthlyStatistics = false
-    /// 眼睛按钮：隐藏/显示金额（隐私模式，仅在当前会话生效）。
-    @State private var hideAmounts = false
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -32,7 +31,7 @@ struct DashboardView: View {
                     HomeBillsSection(onAskAdvisor: onAskAdvisor)
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
-                .padding(.top, 8)
+                .padding(.top, 0)
                 .padding(.bottom, 28)
             }
             .scrollDismissesKeyboard(.immediately)
@@ -75,39 +74,31 @@ struct DashboardView: View {
         }
     }
 
-    /// 首页头部：吉祥物徽章压在月支出卡上沿 + 卡片 + 贴边的预算副卡条。
+    /// 首页头部：fatfish 吉祥物压在月支出卡上沿 + 卡片 + 贴边的预算副卡条。
     private var heroSection: some View {
         VStack(spacing: -14) {
             heroCard
                 .overlay(alignment: .top) {
                     mascotBadge
-                        .offset(y: -31)
+                        .offset(y: -34)
                 }
-                .padding(.top, 31)
+                .padding(.top, 36)
                 .zIndex(1)
             budgetStrip
         }
     }
 
-    /// 趴在卡片上沿的吉祥物徽章：头像 + 名牌（与灵动岛女仆形象统一）。
+    /// 趴在上沿的大号胖鱼吉祥物（无名牌，纯图片）。
     private var mascotBadge: some View {
-        VStack(spacing: -6) {
-            Image("SavingsMascot")
-                .resizable()
-                .scaledToFill()
-                .frame(width: 58, height: 58)
-                .clipShape(Circle())
-                .background(Circle().fill(AppTheme.cardBackground))
-                .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 2))
-                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-            Text("Energy | 记账")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(AppTheme.primaryText)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .glassSurface(cornerRadius: 10)
-        }
-        .accessibilityHidden(true)
+        Image("FatFishMascot")
+            .resizable()
+            .scaledToFill()
+            .frame(width: 76, height: 76)
+            .clipShape(Circle())
+            .background(Circle().fill(AppTheme.cardBackground))
+            .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 2))
+            .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+            .accessibilityHidden(true)
     }
 
     /// 贴在大卡下沿的淡蓝副卡条：预算管理入口。
@@ -144,41 +135,24 @@ struct DashboardView: View {
         .accessibilityLabel("预算管理，轻点打开预算页")
     }
 
-    private func masked(_ text: String) -> String {
-        hideAmounts ? "•••" : text
-    }
-
-    /// 月支出卡片：轻点空白处或「统计 ›」弹出收支构成；眼睛按钮隐藏/显示所有金额。
+    /// 月支出卡片：轻点空白处或「统计 ›」弹出收支构成；无眼睛按钮、无今日支出。
     private var heroCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 5) {
                         RoundedRectangle(cornerRadius: 2)
                             .fill(AppTheme.energyBlue)
-                            .frame(width: 3, height: 15)
+                            .frame(width: 3, height: 12)
                         Text("月支出")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(AppTheme.secondaryText)
                     }
-                    HStack(alignment: .center, spacing: 6) {
-                        Text(hideAmounts ? "¥ ••••" : MoneyFormatter.string(vm.monthExpense))
-                            .font(.system(size: 38, weight: .bold, design: .rounded))
-                            .foregroundStyle(AppTheme.primaryText)
-                            .minimumScaleFactor(0.6)
-                            .lineLimit(1)
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.15)) { hideAmounts.toggle() }
-                        } label: {
-                            Image(systemName: hideAmounts ? "eye.slash.fill" : "eye")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(AppTheme.secondaryText)
-                                .frame(width: 30, height: 30)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(hideAmounts ? "显示金额" : "隐藏金额")
-                    }
+                    Text(MoneyFormatter.string(vm.monthExpense))
+                        .font(.system(size: 38, weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 6) {
@@ -203,27 +177,27 @@ struct DashboardView: View {
                         .allowsHitTesting(false)
                 }
             }
-            HStack(spacing: 10) {
-                miniMetric(title: "月收入", value: masked(MoneyFormatter.string(vm.monthIncome)), accent: AppTheme.incomeGreen)
-                miniMetric(title: "月结余", value: masked(MoneyFormatter.string(vm.monthBalance)), accent: .orange)
-                miniMetric(title: "今日支出", value: masked(MoneyFormatter.string(vm.todayExpense)), accent: .purple)
+            // 月收入 / 月结余紧凑并排（去掉今日支出）。
+            HStack(spacing: 22) {
+                miniMetric(title: "月收入", value: MoneyFormatter.string(vm.monthIncome), accent: AppTheme.incomeGreen)
+                miniMetric(title: "月结余", value: MoneyFormatter.string(vm.monthBalance), accent: .orange)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
+        .padding(16)
         .glassSurface()
         .contentShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
         .onTapGesture { showMonthlyStatistics = true }
-        .accessibilityLabel("月支出 \(hideAmounts ? "已隐藏" : MoneyFormatter.string(vm.monthExpense))，轻点查看收支分类构成")
+        .accessibilityLabel("月支出 \(MoneyFormatter.string(vm.monthExpense))，轻点查看收支分类构成")
     }
 
-    /// 指标：左侧彩色竖杠区分项，数值字体颜色统一为主文字色。
+    /// 指标：左侧彩色短竖杠区分项，数值字体颜色统一为主文字色；宽度随内容收紧。
     private func miniMetric(title: String, value: String, accent: Color) -> some View {
-        HStack(alignment: .center, spacing: 6) {
-            RoundedRectangle(cornerRadius: 2)
+        HStack(alignment: .center, spacing: 5) {
+            RoundedRectangle(cornerRadius: 1.5)
                 .fill(accent)
-                .frame(width: 3, height: 28)
-            VStack(alignment: .leading, spacing: 3) {
+                .frame(width: 3, height: 18)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(.caption2)
                     .foregroundStyle(AppTheme.secondaryText)
@@ -234,8 +208,8 @@ struct DashboardView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder
@@ -293,14 +267,6 @@ struct DashboardView: View {
             .foregroundStyle(AppTheme.energyBlue)
             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             .shadow(color: AppTheme.energyBlue.opacity(0.65), radius: 3, x: 0, y: 1)
-            // 粒子：每个数据点上一颗带光晕的小亮点。
-            PointMark(
-                x: .value("日期", item.offset),
-                y: .value("支出", item.element.expense)
-            )
-            .symbolSize(15)
-            .foregroundStyle(.white)
-            .shadow(color: AppTheme.energyBlue.opacity(0.95), radius: 2.5)
         }
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
@@ -322,16 +288,26 @@ private struct HomeBillsSection: View {
     @State private var editing: Transaction?
     @State private var showFilters = false
     @State private var showSearch = false
+    @State private var showCalendar = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                Text("记录明细")
-                    .font(.headline)
-                    .foregroundStyle(AppTheme.primaryText)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.secondaryText)
+                Button {
+                    showCalendar = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("记录明细")
+                            .font(.headline)
+                            .foregroundStyle(AppTheme.primaryText)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("打开账本日历")
                 Spacer()
                 Button {
                     withAnimation(.snappy(duration: 0.2)) {
@@ -347,20 +323,6 @@ private struct HomeBillsSection: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("搜索账单")
-                Menu {
-                    Picker("排序", selection: $vm.sort) {
-                        ForEach(TransactionSort.allCases) { Text($0.title).tag($0) }
-                    }
-                    Button("筛选条件") { showFilters = true }
-                    Button("重置全部筛选") { vm.resetFilters() }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .frame(width: 34, height: 34)
-                        .glassSurface(cornerRadius: 12)
-                }
-                .accessibilityLabel("排序与筛选")
             }
 
             if showSearch {
@@ -502,6 +464,11 @@ private struct HomeBillsSection: View {
         .sheet(isPresented: $showFilters, onDismiss: { vm.refresh() }) {
             TransactionFilterSheet(vm: vm, categories: vm.categories)
         }
+        .sheet(isPresented: $showCalendar) {
+            NavigationStack {
+                LedgerCalendarView()
+            }
+        }
     }
 
     private struct AdvisorInsight {
@@ -594,6 +561,317 @@ private struct HomeBillsSection: View {
             }
         }
         .padding(.vertical, 5)
+    }
+}
+
+/// 账本日历（点「记录明细 ›」打开）：按月显示每日支出热力，点任意一天查看当日账单。
+private struct LedgerCalendarView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Transaction.transactionDate, order: .reverse) private var allTransactions: [Transaction]
+
+    @State private var monthAnchor: Date = Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date()
+    @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
+    @State private var categories: [UUID: Category] = [:]
+
+    private let calendar = Calendar.current
+    private let weekdaySymbols = ["一", "二", "三", "四", "五", "六", "日"]
+
+    private static let monthFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy年M月"
+        return f
+    }()
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "yyyy年M月d日（EEE）"
+        return f
+    }()
+
+    private var monthInterval: DateInterval {
+        calendar.dateInterval(of: .month, for: monthAnchor)
+            ?? DateInterval(start: monthAnchor, duration: 31 * 86_400)
+    }
+
+    private var monthTransactions: [Transaction] {
+        allTransactions.filter { $0.transactionDate >= monthInterval.start && $0.transactionDate < monthInterval.end }
+    }
+
+    private var dailyStats: [Date: (expense: Decimal, income: Decimal)] {
+        var map: [Date: (expense: Decimal, income: Decimal)] = [:]
+        for tx in monthTransactions where tx.hasAmount {
+            let key = calendar.startOfDay(for: tx.transactionDate)
+            var entry = map[key] ?? (expense: 0, income: 0)
+            if tx.type == .expense {
+                entry.expense += tx.amount
+            } else if tx.type == .income || tx.type == .refund {
+                entry.income += tx.amount
+            }
+            map[key] = entry
+        }
+        return map
+    }
+
+    private var monthExpenseTotal: Decimal {
+        dailyStats.values.reduce(Decimal(0)) { $0 + $1.expense }
+    }
+
+    private var monthIncomeTotal: Decimal {
+        dailyStats.values.reduce(Decimal(0)) { $0 + $1.income }
+    }
+
+    private var maxDailyExpense: Double {
+        dailyStats.values.map { NSDecimalNumber(decimal: $0.expense).doubleValue }.max() ?? 0
+    }
+
+    /// 公历月网格：周一开头，首尾用 nil 补齐整周。
+    private var monthCells: [Date?] {
+        let firstDay = monthInterval.start
+        let firstWeekday = calendar.component(.weekday, from: firstDay)
+        let leading = (firstWeekday + 5) % 7
+        let dayRange = calendar.range(of: .day, in: .month, for: firstDay) ?? 1..<1
+        var cells: [Date?] = Array(repeating: nil, count: leading)
+        for day in dayRange {
+            if let date = calendar.date(byAdding: .day, value: day - 1, to: firstDay) {
+                cells.append(calendar.startOfDay(for: date))
+            }
+        }
+        while cells.count % 7 != 0 { cells.append(nil) }
+        return cells
+    }
+
+    private var selectedDayTransactions: [Transaction] {
+        allTransactions.filter { calendar.isDate($0.transactionDate, inSameDayAs: selectedDay) }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                monthHeader
+                summaryRow
+                calendarCard
+                selectedDaySection
+            }
+            .padding(.horizontal, AppTheme.pagePadding)
+            .padding(.vertical, 10)
+        }
+        .background(AppTheme.appBackground.ignoresSafeArea())
+        .navigationTitle("账本日历")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("关闭") { dismiss() }
+            }
+        }
+        .onAppear {
+            var map: [UUID: Category] = [:]
+            for category in CategoryRepository.fetchAll(in: context) {
+                map[category.id] = category
+            }
+            categories = map
+        }
+    }
+
+    private var monthHeader: some View {
+        HStack(spacing: 8) {
+            Text(Self.monthFormatter.string(from: monthAnchor))
+                .font(.title3.weight(.bold))
+                .foregroundStyle(AppTheme.primaryText)
+            Button("回今天") {
+                let today = calendar.startOfDay(for: Date())
+                monthAnchor = calendar.dateInterval(of: .month, for: today)?.start ?? today
+                selectedDay = today
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(AppTheme.energyBlue)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(AppTheme.energyBlueSoft, in: Capsule())
+            Spacer()
+            Button {
+                shiftMonth(-1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.primaryText)
+                    .frame(width: 34, height: 34)
+                    .glassSurface(cornerRadius: 12)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("上个月")
+            Button {
+                shiftMonth(1)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.primaryText)
+                    .frame(width: 34, height: 34)
+                    .glassSurface(cornerRadius: 12)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("下个月")
+        }
+    }
+
+    private func shiftMonth(_ delta: Int) {
+        guard let target = calendar.date(byAdding: .month, value: delta, to: monthAnchor),
+              let interval = calendar.dateInterval(of: .month, for: target) else { return }
+        monthAnchor = interval.start
+        let dayCount = calendar.range(of: .day, in: .month, for: interval.start)?.count ?? 1
+        let day = min(calendar.component(.day, from: selectedDay), dayCount)
+        selectedDay = calendar.date(byAdding: .day, value: day - 1, to: interval.start) ?? interval.start
+    }
+
+    private var summaryRow: some View {
+        HStack(spacing: 6) {
+            Text("月支出 \(MoneyFormatter.string(monthExpenseTotal))")
+            Text("|")
+            Text("月收入 \(MoneyFormatter.string(monthIncomeTotal))")
+            Spacer()
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(AppTheme.secondaryText)
+        .monospacedDigit()
+    }
+
+    private var calendarCard: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 0) {
+                ForEach(weekdaySymbols, id: \.self) { symbol in
+                    Text(symbol)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+                ForEach(Array(monthCells.enumerated()), id: \.offset) { _, date in
+                    dayCell(date)
+                }
+            }
+            HStack(spacing: 3) {
+                Spacer()
+                Text("收入多")
+                    .font(.system(size: 9))
+                    .foregroundStyle(AppTheme.secondaryText)
+                ForEach(0..<5, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(AppTheme.energyBlue.opacity(0.08 + Double(index) * 0.15))
+                        .frame(width: 14, height: 6)
+                }
+                Text("支出多")
+                    .font(.system(size: 9))
+                    .foregroundStyle(AppTheme.secondaryText)
+            }
+            .padding(.top, 2)
+        }
+        .padding(12)
+        .glassSurface()
+    }
+
+    @ViewBuilder
+    private func dayCell(_ date: Date?) -> some View {
+        if let date {
+            let stats = dailyStats[date] ?? (expense: Decimal(0), income: Decimal(0))
+            let expense = NSDecimalNumber(decimal: stats.expense).doubleValue
+            let ratio = maxDailyExpense > 0 ? expense / maxDailyExpense : 0
+            let isSelected = calendar.isDate(date, inSameDayAs: selectedDay)
+            let isToday = calendar.isDateInToday(date)
+            VStack(spacing: 0) {
+                Text("\(calendar.component(.day, from: date))")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(isSelected ? Color.white : AppTheme.primaryText)
+                if expense > 0 {
+                    Text("-" + MoneyFormatter.string(stats.expense).replacingOccurrences(of: "¥", with: ""))
+                        .font(.system(size: 8, weight: .medium, design: .rounded))
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.92) : AppTheme.energyBlue)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                } else {
+                    Color.clear.frame(height: 10)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected
+                          ? AnyShapeStyle(AppTheme.energyBlue)
+                          : AnyShapeStyle(AppTheme.energyBlue.opacity(expense > 0 ? 0.08 + 0.26 * ratio : 0)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isToday && !isSelected ? AppTheme.energyBlue.opacity(0.7) : Color.clear, lineWidth: 1.5)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { selectedDay = date }
+            .accessibilityLabel("\(Self.dayFormatter.string(from: date)) 支出 \(expense > 0 ? MoneyFormatter.string(stats.expense) : "0")")
+        } else {
+            Color.clear.frame(height: 46)
+        }
+    }
+
+    private var selectedDaySection: some View {
+        let stats = dailyStats[calendar.startOfDay(for: selectedDay)] ?? (expense: Decimal(0), income: Decimal(0))
+        let items = selectedDayTransactions
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Self.dayFormatter.string(from: selectedDay))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.primaryText)
+                Spacer()
+                Text("支 \(MoneyFormatter.string(stats.expense)) | 收 \(MoneyFormatter.string(stats.income))")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .monospacedDigit()
+            }
+            if items.isEmpty {
+                Text("这一天没有账单")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 12)
+            } else {
+                ForEach(items) { tx in
+                    let category = tx.categoryID.flatMap { categories[$0] }
+                    HStack(spacing: 10) {
+                        Image(systemName: category?.icon ?? "creditcard")
+                            .font(.subheadline)
+                            .frame(width: 34, height: 34)
+                            .background(AppTheme.energyBlueSoft, in: Circle())
+                            .foregroundStyle(AppTheme.energyBlue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(category?.name ?? "未分类")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(AppTheme.primaryText)
+                                .lineLimit(1)
+                            Text("\(LedgerFormatters.hourMinute.string(from: tx.transactionDate)) | \(tx.merchant)")
+                                .font(.caption2)
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if tx.hasAmount {
+                            AmountText(amount: tx.amount, type: tx.type)
+                        } else {
+                            Text("金额待补充")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .padding(14)
+        .background(AppTheme.cardBackground, in: RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous)
+                .stroke(AppTheme.separator, lineWidth: 1)
+        )
     }
 }
 

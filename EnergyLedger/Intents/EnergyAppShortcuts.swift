@@ -24,7 +24,7 @@ struct EnergyAppShortcuts: AppShortcutsProvider {
 /// 采用 LiveActivityIntent：快捷指令在后台运行该 Intent 时，ActivityKit 允许其启动/更新实时活动，
 /// 因此 App 不在前台也会在灵动岛弹出卡片（island 只会对前台 App 自身的活动做抑制）。
 struct EnergyBackTapDoubleIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Energy 记账 · 双击背面截屏记账"
+    static let title: LocalizedStringResource = "fatfish记账 · 双击背面截屏记账"
     static let description = IntentDescription("背面轻点两下触发：本地识别付款截图并自动入账，灵动岛同步显示状态。")
     static let openAppWhenRun = false
     static let isDiscoverable = true
@@ -43,7 +43,7 @@ struct EnergyBackTapDoubleIntent: LiveActivityIntent {
 /// 轻点背面三下：打开相册/拍照识别账单，灵动岛显示等待状态。
 /// 不再暴露给快捷指令列表（只保留「双击背面 · 截屏记账」），保留实现以兼容例外场景。
 struct EnergyBackTapTripleIntent: AppIntent {
-    static let title: LocalizedStringResource = "Energy 记账 · 三击背面相册记账"
+    static let title: LocalizedStringResource = "fatfish记账 · 三击背面相册记账"
     static let description = IntentDescription("背面轻点三下触发：打开相册选择账单截图并本地识别入账。")
     static let openAppWhenRun = true
     static let isDiscoverable = false
