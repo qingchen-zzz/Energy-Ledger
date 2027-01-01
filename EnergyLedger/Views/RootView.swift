@@ -30,7 +30,9 @@ struct RootView: View {
         // 底部统一换成自定义的小型扁平三图标分页栏 + 全局液态玻璃提问条。
         VStack(spacing: 0) {
             TabView(selection: $selection) {
-                DashboardView(settings: settings, onOpenBudget: { selection = RootTab.budget.rawValue })
+                DashboardView(settings: settings,
+                               onOpenBudget: { selection = RootTab.budget.rawValue },
+                               onAskAdvisor: { chat.submit($0, context: context) })
                     .tag(RootTab.home.rawValue)
 
                 BudgetView()

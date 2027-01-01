@@ -6,9 +6,13 @@ struct DashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var settings: SettingsViewModel
     var onOpenBudget: () -> Void = {}
+    /// 把本地洞察气泡里的问题直接递交给 AI 浮层对话。
+    var onAskAdvisor: (String) -> Void = { _ in }
     @StateObject private var vm = DashboardViewModel()
     @State private var showSettings = false
     @State private var showMonthlyStatistics = false
+    /// 眼睛按钮：隐藏/显示金额（隐私模式，仅在当前会话生效）。
+    @State private var hideAmounts = false
 
     private let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -20,15 +24,15 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    heroCard
+                VStack(alignment: .leading, spacing: 16) {
+                    heroSection
                     // 本月预算只在中间「预算」页展示，首页不再重复放预算卡片。
                     reviewBanner
-                    // 7 日趋势已并入本月支出卡右上角的波浪折线，下面全部是账单。
-                    HomeBillsSection()
+                    // 7 日趋势已并入月支出卡右上角的波浪折线，下面全部是账单。
+                    HomeBillsSection(onAskAdvisor: onAskAdvisor)
                 }
                 .padding(.horizontal, AppTheme.pagePadding)
-                .padding(.top, 4)
+                .padding(.top, 8)
                 .padding(.bottom, 28)
             }
             .scrollDismissesKeyboard(.immediately)
@@ -71,11 +75,84 @@ struct DashboardView: View {
         }
     }
 
-    /// 本月支出卡片：轻点即弹出按月/周/年/自定义查看收支构成（分类圆环图 + 趋势 + 日历）的统计界面。
+    /// 首页头部：吉祥物徽章压在月支出卡上沿 + 卡片 + 贴边的预算副卡条。
+    private var heroSection: some View {
+        VStack(spacing: -14) {
+            heroCard
+                .overlay(alignment: .top) {
+                    mascotBadge
+                        .offset(y: -31)
+                }
+                .padding(.top, 31)
+                .zIndex(1)
+            budgetStrip
+        }
+    }
+
+    /// 趴在卡片上沿的吉祥物徽章：头像 + 名牌（与灵动岛女仆形象统一）。
+    private var mascotBadge: some View {
+        VStack(spacing: -6) {
+            Image("SavingsMascot")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 58, height: 58)
+                .clipShape(Circle())
+                .background(Circle().fill(AppTheme.cardBackground))
+                .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 2))
+                .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
+            Text("Energy | 记账")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(AppTheme.primaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .glassSurface(cornerRadius: 10)
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// 贴在大卡下沿的淡蓝副卡条：预算管理入口。
+    private var budgetStrip: some View {
+        Button {
+            onOpenBudget()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chart.pie")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.energyBlue)
+                Text("预算管理")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.energyBlue)
+                Text("| 看清本月预算与剩余，控制花销节奏")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.energyBlue)
+                    .frame(width: 28, height: 28)
+                    .background(Color.white.opacity(0.9), in: Circle())
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 26)
+            .padding(.bottom, 12)
+            .background(AppTheme.energyBlueSoft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("预算管理，轻点打开预算页")
+    }
+
+    private func masked(_ text: String) -> String {
+        hideAmounts ? "•••" : text
+    }
+
+    /// 月支出卡片：轻点空白处或「统计 ›」弹出收支构成；眼睛按钮隐藏/显示所有金额。
     private var heroCard: some View {
-        Button { showMonthlyStatistics = true } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 5) {
                         RoundedRectangle(cornerRadius: 2)
                             .fill(AppTheme.energyBlue)
@@ -84,29 +161,60 @@ struct DashboardView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(AppTheme.secondaryText)
                     }
-                    Spacer()
-                    // 原先右上角的「本月结余 ›」换成 7 日消费趋势的圆滑波浪折线。
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(hideAmounts ? "¥ ••••" : MoneyFormatter.string(vm.monthExpense))
+                            .font(.system(size: 38, weight: .bold, design: .rounded))
+                            .foregroundStyle(AppTheme.primaryText)
+                            .minimumScaleFactor(0.6)
+                            .lineLimit(1)
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.15)) { hideAmounts.toggle() }
+                        } label: {
+                            Image(systemName: hideAmounts ? "eye.slash.fill" : "eye")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .frame(width: 30, height: 30)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(hideAmounts ? "显示金额" : "隐藏金额")
+                    }
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 6) {
+                    Button {
+                        showMonthlyStatistics = true
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text("统计")
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.energyBlue)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(AppTheme.energyBlueSoft, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("打开统计")
                     waveTrendChart
                         .frame(width: 118, height: 40)
                         .allowsHitTesting(false)
                 }
-                Text(MoneyFormatter.string(vm.monthExpense))
-                    .font(.system(size: 38, weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.primaryText)
-                    .minimumScaleFactor(0.65)
-                    .lineLimit(1)
-                HStack(spacing: 10) {
-                    miniMetric(title: "月收入", value: MoneyFormatter.string(vm.monthIncome), accent: AppTheme.incomeGreen)
-                    miniMetric(title: "月结余", value: MoneyFormatter.string(vm.monthBalance), accent: .orange)
-                    miniMetric(title: "今日支出", value: MoneyFormatter.string(vm.todayExpense), accent: .purple)
-                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .glassSurface()
+            HStack(spacing: 10) {
+                miniMetric(title: "月收入", value: masked(MoneyFormatter.string(vm.monthIncome)), accent: AppTheme.incomeGreen)
+                miniMetric(title: "月结余", value: masked(MoneyFormatter.string(vm.monthBalance)), accent: .orange)
+                miniMetric(title: "今日支出", value: masked(MoneyFormatter.string(vm.todayExpense)), accent: .purple)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("本月支出 \(MoneyFormatter.string(vm.monthExpense))，轻点查看收支分类构成")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .glassSurface()
+        .contentShape(RoundedRectangle(cornerRadius: AppTheme.cardRadius, style: .continuous))
+        .onTapGesture { showMonthlyStatistics = true }
+        .accessibilityLabel("月支出 \(hideAmounts ? "已隐藏" : MoneyFormatter.string(vm.monthExpense))，轻点查看收支分类构成")
     }
 
     /// 指标：左侧彩色竖杠区分项，数值字体颜色统一为主文字色。
@@ -208,17 +316,37 @@ struct DashboardView: View {
 /// 明细/编辑/左滑删除与撤销能力，直接嵌在首页滚动视图中。
 private struct HomeBillsSection: View {
     @Environment(\.modelContext) private var context
+    var onAskAdvisor: (String) -> Void = { _ in }
     @StateObject private var vm = TransactionViewModel()
     @State private var selected: Transaction?
     @State private var editing: Transaction?
     @State private var showFilters = false
+    @State private var showSearch = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("账单").font(.headline).foregroundStyle(AppTheme.primaryText)
-                Text("按日期").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            HStack(spacing: 10) {
+                Text("记录明细")
+                    .font(.headline)
+                    .foregroundStyle(AppTheme.primaryText)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppTheme.secondaryText)
                 Spacer()
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        showSearch.toggle()
+                        if !showSearch { vm.searchText = "" }
+                    }
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(showSearch ? AppTheme.energyBlue : AppTheme.secondaryText)
+                        .frame(width: 34, height: 34)
+                        .glassSurface(cornerRadius: 12)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("搜索账单")
                 Menu {
                     Picker("排序", selection: $vm.sort) {
                         ForEach(TransactionSort.allCases) { Text($0.title).tag($0) }
@@ -226,10 +354,38 @@ private struct HomeBillsSection: View {
                     Button("筛选条件") { showFilters = true }
                     Button("重置全部筛选") { vm.resetFilters() }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .foregroundStyle(AppTheme.energyBlue)
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .frame(width: 34, height: 34)
+                        .glassSurface(cornerRadius: 12)
                 }
                 .accessibilityLabel("排序与筛选")
+            }
+
+            if showSearch {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    TextField("搜索商户、备注、分类…", text: $vm.searchText)
+                        .font(.subheadline)
+                        .submitLabel(.search)
+                    if !vm.searchText.isEmpty {
+                        Button {
+                            vm.searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(AppTheme.secondaryText)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清空搜索")
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .glassSurface(cornerRadius: 12)
             }
 
             HStack(spacing: 10) {
@@ -299,6 +455,35 @@ private struct HomeBillsSection: View {
                     .buttonStyle(.plain)
                 }
             }
+
+            // 本地洞察气泡（不调 AI，按本月账单统计生成）：点一下把它带进 AI 对话浮层。
+            if let insight = advisorInsight {
+                Button {
+                    onAskAdvisor(insight.question)
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Energy 助手")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.energyBlue)
+                            Text(insight.text)
+                                .font(.caption)
+                                .foregroundStyle(AppTheme.primaryText)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(AppTheme.energyBlue)
+                    }
+                    .padding(10)
+                    .background(AppTheme.energyBlueSoft.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("问问 Energy 助手：\(insight.text)")
+            }
         }
         .padding(16)
         .glassSurface()
@@ -319,6 +504,44 @@ private struct HomeBillsSection: View {
         }
     }
 
+    private struct AdvisorInsight {
+        let text: String
+        let question: String
+    }
+
+    /// 由本机账单统计生成的洞察文字：本月记账最多的分类（≥3 笔）优先。
+    private var advisorInsight: AdvisorInsight? {
+        let calendar = Calendar.current
+        let now = Date()
+        let year = calendar.component(.year, from: now)
+        let month = calendar.component(.month, from: now)
+        var counts: [UUID: Int] = [:]
+        var total = 0
+        for section in vm.sections {
+            for tx in section.items where tx.type == .expense {
+                let parts = calendar.dateComponents([.year, .month], from: tx.transactionDate)
+                guard parts.year == year, parts.month == month else { continue }
+                total += 1
+                if let categoryID = tx.categoryID {
+                    counts[categoryID, default: 0] += 1
+                }
+            }
+        }
+        guard total > 0 else { return nil }
+        if let top = counts.max(by: { $0.value < $1.value }),
+           top.value >= 3,
+           let name = vm.categoryName(for: top.key) {
+            return AdvisorInsight(
+                text: "本月在「\(name)」已经记了 \(top.value) 笔啦，要不要看看该分类本月总共花了多少？",
+                question: "帮我看看本月「\(name)」总共花了多少，再给点省钱建议"
+            )
+        }
+        return AdvisorInsight(
+            text: "本月已经记了 \(total) 笔支出，要不要我帮你分析下目前的花销？",
+            question: "帮我分析一下本月目前的支出情况"
+        )
+    }
+
     private func dateHeader(_ section: TransactionSection) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(section.title)
@@ -327,11 +550,13 @@ private struct HomeBillsSection: View {
                 .lineLimit(1)
             Spacer(minLength: 4)
             if section.showsDailyTotals {
-                HStack(spacing: 8) {
-                    Text("收入 \(MoneyFormatter.string(section.income))").foregroundStyle(AppTheme.incomeGreen)
-                    Text("支出 \(MoneyFormatter.string(section.expense))").foregroundStyle(AppTheme.expenseRed)
+                HStack(spacing: 6) {
+                    Text("支 \(MoneyFormatter.string(section.expense))")
+                    Text("|")
+                    Text("收 \(MoneyFormatter.string(section.income))")
                 }
                 .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(AppTheme.secondaryText)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -358,7 +583,7 @@ private struct HomeBillsSection: View {
                             .background(Color.orange.opacity(0.12), in: Capsule())
                     }
                 }
-                Text("\(LedgerFormatters.hourMinute.string(from: tx.transactionDate)) · \(tx.merchant)")
+                Text("\(LedgerFormatters.hourMinute.string(from: tx.transactionDate)) | \(tx.merchant)")
                     .font(.caption2).foregroundStyle(AppTheme.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 4)

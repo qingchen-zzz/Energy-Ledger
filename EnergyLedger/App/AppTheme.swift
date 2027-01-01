@@ -15,15 +15,16 @@ enum AppTheme {
     static let secondaryText = dynamic(light: 0x6E6E73, dark: 0xA1A1A6)
     static let separator = dynamic(light: 0xE5E7EB, dark: 0x2C3342)
 
-    static let cardRadius: CGFloat = 20
+    static let cardRadius: CGFloat = 24
     static let compactRadius: CGFloat = 14
     static let pagePadding: CGFloat = 16
 
     static func amountColor(for type: TransactionType) -> Color {
         switch type {
+        // 支出金额用品牌蓝（参考「胖咔记账」的清爽风格），收入/退款保持绿色语义。
         case .income: return incomeGreen
         case .refund: return incomeGreen
-        case .expense: return primaryText
+        case .expense: return energyBlue
         case .transfer: return secondaryText
         case .unknown: return secondaryText
         }

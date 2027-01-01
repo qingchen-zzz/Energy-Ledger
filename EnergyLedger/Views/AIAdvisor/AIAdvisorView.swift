@@ -382,6 +382,18 @@ struct AdvisorComposer: View {
     @Environment(\.modelContext) private var context
     @State private var showPhotoPicker = false
     @State private var photoItem: PhotosPickerItem?
+    /// 「猜你想问」占位文案每 4 秒轮换一条。
+    private static let placeholderTips = [
+        "猜你想问：大额消费有哪些？",
+        "猜你想问：这个月哪类开销最该压缩？",
+        "猜你想问：按当前节奏月底会超预算吗？"
+    ]
+    @State private var tipIndex = 0
+    private let tipTimer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
+
+    private var placeholderText: String {
+        Self.placeholderTips[tipIndex % Self.placeholderTips.count]
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -402,7 +414,7 @@ struct AdvisorComposer: View {
             }
             .accessibilityLabel("更多：快捷提问或发图片")
 
-            TextField("想让 Energy 帮你做什么？", text: $chat.draft)
+            TextField(placeholderText, text: $chat.draft)
                 .font(.subheadline)
                 .submitLabel(.send)
                 .onSubmit { chat.submit(chat.draft, context: context) }
@@ -423,6 +435,9 @@ struct AdvisorComposer: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .glassSurface(cornerRadius: 22)
+        .onReceive(tipTimer) { _ in
+            withAnimation(.easeInOut(duration: 0.25)) { tipIndex += 1 }
+        }
         .photosPicker(isPresented: $showPhotoPicker, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
