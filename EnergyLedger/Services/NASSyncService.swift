@@ -130,6 +130,38 @@ struct NASDailyLedgerFile: Codable, Equatable {
     }
 }
 
+/// 每日账单汇总（bill-summary-YYYY-MM-DD.json）：给 NAS 上的大肥鱼定时取用的
+/// 「今日账单」JSON —— 总额、分类占比、当日全部交易明细。由本机数据库汇总生成。
+struct NASDailySummary: Codable, Equatable {
+    struct CategoryTotal: Codable, Equatable {
+        let category: String
+        let amount: String
+        let count: Int
+    }
+
+    let date: String
+    let generatedAt: String
+    let app: String
+    let currency: String
+    let totalExpense: String
+    let totalIncome: String
+    let count: Int
+    let byCategory: [CategoryTotal]
+    let transactions: [NASSyncPayload]
+
+    enum CodingKeys: String, CodingKey {
+        case date
+        case generatedAt = "generated_at"
+        case app
+        case currency
+        case totalExpense = "total_expense"
+        case totalIncome = "total_income"
+        case count
+        case byCategory = "by_category"
+        case transactions
+    }
+}
+
 private enum NASSyncError: Error {
     case http(Int)
 }
@@ -263,7 +295,7 @@ enum NASSyncService {
         }
     }
 
-    /// 调度下一次本地时间 22:30 的每日同步；系统会根据电量与网络情况在合理窗口执行。
+    /// 调度下一次本地时间 22:00 的每日同步（含今日汇总 JSON）；系统会根据电量与网络情况在合理窗口执行。
     static func scheduleDailyBackgroundTask() {
         guard NASSyncConfiguration.load().canSync else { return }
         let request = BGProcessingTaskRequest(identifier: backgroundTaskID)
@@ -273,7 +305,7 @@ enum NASSyncService {
         calendar.timeZone = .current
         var components = calendar.dateComponents([.year, .month, .day], from: Date())
         components.hour = 22
-        components.minute = 30
+        components.minute = 0
         components.second = 0
         let tonight = calendar.date(from: components) ?? Date().addingTimeInterval(3600)
         request.earliestBeginDate = tonight > Date() ? tonight : calendar.date(byAdding: .day, value: 1, to: tonight)
@@ -298,6 +330,8 @@ enum NASSyncService {
             lock.lock()
             isFlushing = false
             lock.unlock()
+            // 队列为空也要把「今日账单汇总」补传一份：保证 NAS 每天都有当天 summary 供大肥鱼取用。
+            await uploadDailySummary(directory: directory, config: config)
             return true
         }
 
@@ -350,6 +384,9 @@ enum NASSyncService {
         isFlushing = false
         let stillPending = currentQueue().count
         lock.unlock()
+
+        // 无论本次有没有新交易（甚至推送失败），都尝试上传今日汇总。
+        await uploadDailySummary(directory: directory, config: config)
 
         if failed && stillPending > 0 && retryDelay > 0 {
             let delay = retryDelay
@@ -451,6 +488,70 @@ enum NASSyncService {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw NASSyncError.http((response as? HTTPURLResponse)?.statusCode ?? -1)
         }
+    }
+
+    // MARK: - 每日账单汇总（大肥鱼取用）
+
+    /// 从本机数据库汇总某一天的账单（与推送同一口径：有效金额 + 计入收支 + 已入账/退款）。
+    @MainActor
+    static func buildDailySummary(dateKey: String, context: ModelContext) -> NASDailySummary? {
+        let dayStart = localDateFormatter.date(from: dateKey) ?? Date()
+        guard let dayEnd = Calendar.current.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
+        let descriptor = FetchDescriptor<Transaction>(
+            predicate: #Predicate { $0.transactionDate >= dayStart && $0.transactionDate < dayEnd },
+            sortBy: [SortDescriptor(\.transactionDate)]
+        )
+        guard let transactions = try? context.fetch(descriptor) else { return nil }
+        let categories = CategoryRepository.fetchAll(in: context)
+        let names = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        let payloads = transactions.compactMap { NASSyncPayload(transaction: $0, categoryNames: names) }
+        guard !payloads.isEmpty else { return nil }
+
+        func decStr(_ d: Decimal) -> String {
+            var copy = d
+            return NSDecimalString(&copy, nil)
+        }
+        var totalExpense = Decimal(0)
+        var totalIncome = Decimal(0)
+        var categoryTotals: [String: (amount: Decimal, count: Int)] = [:]
+        for payload in payloads {
+            guard let value = Decimal(string: payload.amount) else { continue }
+            if payload.type == TransactionType.expense.rawValue {
+                totalExpense += value
+                let name = payload.categoryName ?? "未分类"
+                let current = categoryTotals[name] ?? (0, 0)
+                categoryTotals[name] = (current.amount + value, current.count + 1)
+            } else if payload.type == TransactionType.income.rawValue || payload.type == TransactionType.refund.rawValue {
+                totalIncome += value
+            }
+        }
+        let byCategory = categoryTotals
+            .map { NASDailySummary.CategoryTotal(category: $0.key, amount: decStr($0.value.amount), count: $0.value.count) }
+            .sorted { (Decimal(string: $0.amount) ?? 0) > (Decimal(string: $1.amount) ?? 0) }
+        let currency = UserDefaults.standard.string(forKey: AppConfiguration.DefaultsKey.currency) ?? "CNY"
+        return NASDailySummary(
+            date: dateKey,
+            generatedAt: ISO8601DateFormatter().string(from: Date()),
+            app: AppConfiguration.appName,
+            currency: currency,
+            totalExpense: decStr(totalExpense),
+            totalIncome: decStr(totalIncome),
+            count: payloads.count,
+            byCategory: byCategory,
+            transactions: payloads
+        )
+    }
+
+    /// 上传今日汇总到 NAS 的 bill-summary-YYYY-MM-DD.json；任何失败都静默（不阻塞主同步）。
+    @MainActor
+    private static func uploadDailySummary(directory: URL, config: NASSyncConfiguration) async {
+        let dateKey = localDateFormatter.string(from: Date())
+        let context = ModelContext(PersistenceController.shared)
+        guard let summary = buildDailySummary(dateKey: dateKey, context: context),
+              let body = try? JSONEncoder().encode(summary) else { return }
+        let url = directory.appendingPathComponent("bill-summary-\(dateKey).json")
+        try? await ensureDirectory(directory, config: config)
+        _ = try? await putData(body, to: url, config: config, contentType: "application/json; charset=utf-8")
     }
 
     // MARK: - 累计 CSV 总表
